@@ -40,5 +40,23 @@ optional:
 | `style.css`   | T3 page                          | every page load                      |
 | `patches.cjs` | web bundle JS, as it's served    | on each asset load                   |
 
-`examples/example-mod/` shows the API (`api.handle` ↔ `mod.invoke`, `api.onMainWindow`, …).
-Copy it into `~/.t3/mods/` to try it.
+## Examples
+
+Copy any folder in `examples/` into `~/.t3/mods/` to use it.
+
+| example         | what it shows |
+|-----------------|---------------|
+| `example-mod`   | The API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four file types. |
+| `close-to-tray` | `main.cjs` only. Closing the window hides it to a tray icon; quit from the tray menu. |
+| `commit-only`   | `patches.cjs` only. With uncommitted changes, the main git button is always plain **Commit**, never "Commit & push" or "Commit, push & PR". |
+| `pr-draft-page` | A patch, a renderer hook and a main-process handler working together. PR-creating git actions become push-only; once the push lands, the forge's new-PR page opens (GitHub compare, GitLab new MR, `upstream` remote for forks). |
+
+The patches in `commit-only` and `pr-draft-page` match minified code from T3 Code
+0.1.12–0.1.13 and may need updating on later versions; the loader log says when they stop
+applying.
+
+## Skill
+
+`.agents/skills/t3-mod-create/` is a project skill (Claude reads it through the
+`.claude/skills` symlink) for writing mods. Ask an agent in this
+project to "mod create".
