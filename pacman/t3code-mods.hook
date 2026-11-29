@@ -1,0 +1,12 @@
+# Re-patch T3 Code's boot stub after every install/upgrade of t3code-bin (the upgrade replaces
+# app.asar with a stock copy). Installed by install.sh; the patcher is a root-owned copy.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = t3code-bin
+
+[Action]
+Description = Patching T3 Code to load t3code-mods...
+When = PostTransaction
+Exec = /usr/bin/env ELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 /opt/t3code-bin/t3code /usr/local/lib/t3code-mods/patch-asar.cjs /opt/t3code-bin/resources/app.asar
