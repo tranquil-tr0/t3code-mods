@@ -28,6 +28,9 @@ Why not the usual `resources/app/` folder trick? This Electron build never looks
 ./uninstall.sh   # remove hook, reinstall stock package (leaves ~/.t3/mods alone)
 ```
 
+> [!NOTE]
+> The install script does a pacman hook and has paths that assume arch linux (or derivatives), which obviously aren't going to work if you aren't on arch, so you'll need to adapt the script, optionally PR. If you are on a derivative and it thinks you aren't, edit the script, pass in a variable, or send a PR.
+
 The loader prints `[t3mods]` lines to T3's terminal output (start `t3code` from a terminal to
 see them): which mods loaded, which patches applied, and patches that **didn't** apply. The
 last one also shows as a warning in the page's DevTools console. A missed patch means a T3 update changed
