@@ -2,9 +2,11 @@
 
 A mod loader for the T3 Code desktop app (`t3code-bin`, Electron). It loads mods from
 `~/.t3/mods/` into T3: main-process hooks, userscripts, custom CSS, and source patches on the
-web bundle. The mods themselves aren't part of this repo.
+web bundle.
+(slop)
 
 ## How it hooks in
+<details>
 
 - `tools/patch-asar.cjs` overwrites `apps/desktop/dist-electron/boot.cjs` inside
   `/opt/t3code-bin/resources/app.asar` **in place**, using a stub of the same byte length.
@@ -18,20 +20,28 @@ web bundle. The mods themselves aren't part of this repo.
 Why not the usual `resources/app/` folder trick? This Electron build never looks for it
 (checked with strace).
 
+</details>
+
+## Install
 ```sh
 ./install.sh     # symlink + hook + patch (asks for sudo)
 ./uninstall.sh   # remove hook, reinstall stock package (leaves ~/.t3/mods alone)
 ```
 
-The log is at `~/.local/state/t3code-mods/loader.log`. It records which mods loaded, which
-patches applied, and patches that **didn't** apply. A missed patch means a T3 update changed
+The loader prints `[t3mods]` lines to T3's terminal output (start `t3code` from a terminal to
+see them): which mods loaded, which patches applied, and patches that **didn't** apply. The
+last one also shows as a warning in the page's DevTools console. A missed patch means a T3 update changed
 the code, and that mod's regex needs updating.
 
 ## Writing a mod
 
-Each folder in `~/.t3/mods/` is one mod (`T3MODS_DIR` overrides the location). Folders
-starting with `_` or `.`, or containing a file called `disabled`, are skipped. Every file is
-optional:
+Tell the clanker to write one: `.agents/skills/t3-mod-create/` is a skill for writing mods with t3code-mods.
+
+<details>
+<summary>Details for writing by hand, or if you are an agent</summary>
+
+Each folder in `~/.t3/mods/` is one mod (`T3MODS_DIR` overrides the location). Prefix a
+folder with `_` to disable it. Every file is optional:
 
 | file          | runs where                       | when                                 |
 |---------------|----------------------------------|--------------------------------------|
@@ -40,7 +50,7 @@ optional:
 | `style.css`   | T3 page                          | every page load                      |
 | `patches.cjs` | web bundle JS, as it's served    | on each asset load                   |
 
-## Examples
+### Examples
 
 Copy any folder in `examples/` into `~/.t3/mods/` to use it.
 
@@ -52,11 +62,7 @@ Copy any folder in `examples/` into `~/.t3/mods/` to use it.
 | `pr-draft-page` | A patch, a renderer hook and a main-process handler working together. PR-creating git actions become push-only; once the push lands, the forge's new-PR page opens (GitHub compare, GitLab new MR, `upstream` remote for forks). |
 
 The patches in `commit-only` and `pr-draft-page` match minified code from T3 Code
-0.1.12–0.1.13 and may need updating on later versions; the loader log says when they stop
+0.1.12–0.1.13 and may need updating on later versions; the loader output says when they stop
 applying.
 
-## Skill
-
-`.agents/skills/t3-mod-create/` is a project skill (Claude reads it through the
-`.claude/skills` symlink) for writing mods. Ask an agent in this
-project to "mod create".
+</details>

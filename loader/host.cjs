@@ -11,21 +11,9 @@ const { app, protocol, ipcMain, session } = electron;
 const ASAR_PATH = app.getAppPath();
 const MODS_DIR = process.env.T3MODS_DIR || path.join(require("node:os").homedir(), ".t3/mods");
 const DESKTOP_ORIGIN = "t3code://app";
-const STATE_DIR = path.join(process.env.XDG_STATE_HOME || path.join(require("node:os").homedir(), ".local/state"), "t3code-mods");
-const LOG_FILE = path.join(STATE_DIR, "loader.log");
-
-fs.mkdirSync(STATE_DIR, { recursive: true });
-try {
-  // Keep the log from growing forever; one session's worth is enough.
-  fs.writeFileSync(LOG_FILE, "");
-} catch {}
-
 function log(level, ...parts) {
-  const line = `${new Date().toISOString()} [${level}] ${parts.map((p) => (p instanceof Error ? p.stack : typeof p === "string" ? p : JSON.stringify(p))).join(" ")}\n`;
-  try {
-    fs.appendFileSync(LOG_FILE, line);
-  } catch {}
-  (level === "error" ? console.error : console.log)(`[t3mods] ${line.trimEnd()}`);
+  const text = parts.map((p) => (p instanceof Error ? p.stack : typeof p === "string" ? p : JSON.stringify(p))).join(" ");
+  (level === "error" ? console.error : console.log)(`[t3mods] [${level}] ${text}`);
 }
 
 const stockPkg = JSON.parse(fs.readFileSync(path.join(ASAR_PATH, "package.json"), "utf8"));
@@ -40,8 +28,8 @@ function loadMods() {
     return [];
   }
   return entries
+    // `_name` = disabled mod. Hidden folders (e.g. a .git) aren't mods at all.
     .filter((e) => e.isDirectory() && !e.name.startsWith("_") && !e.name.startsWith("."))
-    .filter((e) => !fs.existsSync(path.join(MODS_DIR, e.name, "disabled")))
     .map((e) => {
       const dir = path.join(MODS_DIR, e.name);
       const file = (name) => (fs.existsSync(path.join(dir, name)) ? path.join(dir, name) : null);
