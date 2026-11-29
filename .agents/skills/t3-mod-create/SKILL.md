@@ -5,7 +5,7 @@ description: Create, change or fix a mod for the T3 Code desktop app (tray, butt
 
 Create or change a mod for T3 Code. This repo is the mod loader (see its README); mods are separate from it. Each mod is one folder in `~/.t3/mods/<name>/`. Don't put mods in this repo, and don't change the loader unless the mod truly can't be built without it. If it can't, say so and ask first.
 
-Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray`, `commit-only` and `pr-draft-page` are working mods (main-process only, patch only, and all three layers together).
+Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray`, `commit-only` and `pr-draft-page` are working mods (main-process only, patches plus a renderer hook, and all three layers together).
 
 ## Mod anatomy
 Folder name = mod name (kebab-case). A folder whose name starts with `_` is disabled. Every file is optional; use the fewest that do the job:

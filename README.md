@@ -1,3 +1,5 @@
+I didn't want to fork then have to rebuild the app & keep it up to date for small changes, so:
+
 # t3code-mods
 
 A mod loader for the T3 Code desktop app (`t3code-bin`, Electron). It loads mods from
@@ -61,7 +63,7 @@ Copy any folder in `examples/` into `~/.t3/mods/` to use it.
 |-----------------|---------------|
 | `example-mod`   | The API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four file types. |
 | `close-to-tray` | `main.cjs` only. Closing the window hides it to a tray icon; quit from the tray menu. |
-| `commit-only`   | `patches.cjs` only. With uncommitted changes, the main git button is always plain **Commit**, never "Commit & push" or "Commit, push & PR". |
+| `commit-only`   | `patches.cjs` + `renderer.js`. With uncommitted changes, the main git button is always plain **Commit**, never "Commit & push" or "Commit, push & PR". Those two move to the dropdown instead, and run like the stock button. |
 | `pr-draft-page` | A patch, a renderer hook and a main-process handler working together. PR-creating git actions become push-only; once the push lands, the forge's new-PR page opens (GitHub compare, GitLab new MR, `upstream` remote for forks). |
 
 The patches in `commit-only` and `pr-draft-page` match minified code from T3 Code
