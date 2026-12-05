@@ -3,12 +3,12 @@ name: t3-mod-create
 description: Create, change or fix a mod for the T3 Code desktop app (tray, buttons, UI tweaks, custom CSS, userscripts, patching T3's behaviour).
 ---
 
-Create or change a mod for T3 Code. This repo is the mod loader (see its README); mods are separate from it. Each mod is one folder in `~/.t3/mods/<name>/`. Don't put mods in this repo, and don't change the loader unless the mod truly can't be built without it. If it can't, say so and ask first.
+Create or change a mod for T3 Code. This repo is the mod loader (see its README); mods are separate from it. Each mod is one folder in `~/.t3/mods/<name>/`. Don't put mods in this repo, and don't change the loader unless the mod truly can't be built without it. If it can't, say so and ask first. If the request is beyond what a mod can do at all, say so before writing anything: give a one-line reason why, and what it would take instead (fork T3, an upstream feature request, etc.).
 
-Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray`, `commit-only` and `pr-draft-page` are working mods (main-process only, patches plus a renderer hook, and all three layers together).
+Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray`, `commit-only`, `pr-draft-page` and `env-toggle` are working mods (main-process only, patches plus a renderer hook, all three layers together, and a patch exposing internal state to a renderer UI).
 
 ## Mod anatomy
-Folder name = mod name (kebab-case). A folder whose name starts with `_` is disabled. Every file is optional; use the fewest that do the job:
+Folder name = mod name (kebab-case). A folder whose name starts with `_` is disabled. Every file is optional; use the fewest that do the job. The loader decides which mods are enabled and which of these files each one has once, at startup. A file created after T3 started is ignored until the next restart, even `renderer.js` or `style.css`.
 
 | file | runs | loaded |
 |---|---|---|
@@ -31,6 +31,12 @@ The mod runs before `app` is ready, so use `app.whenReady()` for anything that n
 
 **`patches.cjs`**: `module.exports = [{ name, file: /^Chunk-.*\.js$/, find: /regex/, replace: "..." }]`. `file` matches the asset's file name, which has a content hash, so match the stable prefix only. Use patches only when the behaviour can't be reached from the DOM or `main.cjs`. Keep them small: the best patch routes a value through a hook, e.g. `x.action` becomes `(globalThis.__t3mods?.myHook?.(x.action)??x.action)`, so the logic lives in `renderer.js`. The loader prints a warning for any patch that never applied.
 
+To read or drive T3's internal state (stores, atom registries, commands) from `renderer.js`, expose the objects instead of hooking a value: insert `(globalThis.__t3mods??={}).myThing={store:$2,run:$3};` in front of a top-level `function` declaration. Some rules:
+- Put the statement at module top level, not inside a component or hook. Code inside a function only runs when that function is called, e.g. when its component mounts.
+- Pick a chunk that loads at startup and already imports everything you need. Imports are in scope everywhere in the module, so a top-level statement can use them.
+- Minified names can only be captured within one regex match. If they appear far apart, use one bounded span (`[\s\S]{0,8000}?`) between the anchors and put the whole match back via `$1`.
+- `examples/env-toggle` is a working example: it exposes the environment catalog, the atom registry and `runCommand` from `useSettings-*.js`.
+
 ## Work on a disabled copy
 The user's running T3 re-reads `renderer.js` and `style.css` from `~/.t3/mods` whenever its page reloads. Build and test the mod as `~/.t3/mods/_<name>` (disabled), and only rename it to `<name>` once it works. When changing an existing mod, copy it to `_<name>`, work there, then move it back over the original.
 
@@ -42,6 +48,8 @@ grep -l 'Some UI text' "$src"/app/apps/server/dist/client/assets/*.js
 grep -o '.\{300\}Some UI text.\{300\}' "$src/app/apps/server/dist/client/assets/<Chunk>.js"
 ```
 The code is minified, so anchor regexes on stable things (UI strings, property names, backtick string literals like `` action:`commit` ``) and match minified identifiers with `[\w$]+`, never literal one-letter names.
+
+The system `grep` rejects large bounded repeats such as `.{400}` ("exceeds complexity limits"). Use `grep -oP`, keep context under about 300 characters, or take a byte range: `o=$(grep -boP 'anchor' f.js | head -1 | cut -d: -f1); dd if=f.js bs=1 skip=$((o-600)) count=1200 2>/dev/null`. To follow a minified import to its source, read the chunk's `import{... as X}from"./other-*.js"` line, then find `<name> as <alias>` in the other chunk's `export{...}`.
 
 Before using a patch, prove it against the extracted chunk. Each patch must match exactly once, and the patched chunk must still parse. This applies every patch whose `file` matches the chunk, in order, like the loader does:
 ```sh
@@ -60,22 +68,33 @@ fs.writeFileSync(out,s);
 
 ## Testing
 Never quit or restart the user's T3 yourself: your own thread runs inside it. Test in an isolated instance instead. It uses the installed (patched) app with a throwaway HOME, so it gets its own `~/.t3`, its own single-instance lock and no projects. A blank T3 window will appear; tell the user before you launch it.
+
+Create every file the mod will have before launching, even as an empty placeholder (see Mod anatomy). Each shell call starts fresh, so keep the temp HOME and PID in files:
 ```sh
-fh=$(mktemp -d); mkdir -p "$fh/.t3/mods"
+fh=$(mktemp -d); mkdir -p "$fh/.t3/mods"; echo "$fh" > /tmp/t3mod-test-home
 ln -s ~/.t3/mod-loader "$fh/.t3/mod-loader"
 cp -r ~/.t3/mods/_<name> "$fh/.t3/mods/<name>"     # only the mod under test, enabled
+# own session, so it outlives this shell call; $fh/pid is its process group
 HOME=$fh XDG_CONFIG_HOME=$fh/.config XDG_STATE_HOME=$fh/.local/state XDG_DATA_HOME=$fh/.local/share \
-  timeout 180 /usr/bin/t3code --remote-debugging-port=9336 >"$fh/out.log" 2>&1 &
-pid=$!
-# about 25 s later: grep t3mods "$fh/out.log"
-# when finished: kill $pid; rm -rf "$fh"
+  setsid -f sh -c 'echo $$ > "$1/pid"; exec timeout 900 /usr/bin/t3code --remote-debugging-port=9336 >"$1/out.log" 2>&1' sh "$fh"
+# wait until the page is up instead of guessing a delay
+for i in $(seq 1 60); do curl -s localhost:9336/json | grep -q t3code://app && break; sleep 1; done; sleep 5
+grep t3mods "$fh/out.log"
 ```
+Stop it with `fh=$(cat /tmp/t3mod-test-home); kill -- -"$(cat "$fh/pid")"; rm -rf "$fh" /tmp/t3mod-test-home` (the minus kills the whole group), then check `pgrep -af 'remote-debugging-port=933[6]'` prints nothing. Don't use `pkill -f <pattern>`: the pattern also matches the shell running the command, so it kills itself.
+
 - **Loader output:** `grep t3mods "$fh/out.log"` shows the mods loaded, patches applied and errors.
-- **Renderer checks:** evaluate expressions in the page through CDP on port 9336. Get the target from `curl -s localhost:9336/json`, the one whose url starts with `t3code://app`, then send `Runtime.evaluate` over its `webSocketDebuggerUrl`. Write the helper script in its own temp directory.
-- **Window close:** close-the-window behaviour can't be tested with `window.close()` from the page, because that destroys the window without a `close` event. Close it through the compositor instead (e.g. niri: `niri msg -j windows`, find the window by the test instance's PID, then `niri msg action close-window --id <id>`). Only ever target the test instance's windows.
+- **Getting past onboarding:** the blank instance opens on the welcome screen, which has no sidebar. Click "Start without an agent", then "Start", and the normal sidebar appears:
+  ```sh
+  node $SKILL/cdp-eval.mjs '([...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Start without an agent")?.click(), 1)'
+  node $SKILL/cdp-eval.mjs '([...document.querySelectorAll("button")].filter(b=>b.textContent.trim()==="Start").forEach(b=>b.click()), 1)'
+  ```
+- **Renderer checks:** `$SKILL` is this skill's folder (`.claude/skills/t3-mod-create` in this repo). `node $SKILL/cdp-eval.mjs '<expression>'` evaluates in the page, awaits promises and prints JSON. `node $SKILL/cdp-shot.mjs out.png [x y w h]` saves a screenshot to read back. Both use port 9336 (override with `CDP_PORT`). Changes to an existing `renderer.js`/`style.css` apply after copying them into `$fh/.t3/mods/<name>/` and running `location.reload()`.
+- **Faking data:** to test UI that depends on data the blank instance doesn't have (linked environments, projects, PR state), stub its source from CDP. Replace the store or registry read so it returns fake objects, replace the action so it records its arguments, then check the DOM and take a screenshot. Undo the stubs or reload afterwards. This tests your UI logic, not T3's side, so still have the user try the real action.
+- **Window close:** close-the-window behaviour can't be tested with `window.close()` from the page, because that destroys the window without a `close` event. Close it through the window manager instead, finding the window by the test instance's PID. Only ever target the test instance's windows.
 - **Beyond the blank instance:** behaviour that needs real projects or threads (git buttons etc.) can't be exercised there. Verify what you can in isolation, enable the mod, then ask the user to fully quit T3 (tray menu Quit, not the window X) and reopen it. To see the loader's output, they need to start `t3code` from a terminal. Then have them try it.
 
-`renderer.js` and `style.css` take effect on the next page load. `main.cjs` and `patches.cjs` only take effect after a full restart.
+Edits to an existing `renderer.js` or `style.css` take effect on the next page load. Adding either file, enabling or disabling a mod, and any change to `main.cjs` or `patches.cjs` all need a full restart.
 
 ## Finish
 Tell the user:

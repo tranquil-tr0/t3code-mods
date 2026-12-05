@@ -1,11 +1,10 @@
-I didn't want to fork then have to rebuild the app & keep it up to date for small changes, so:
+A fork means maintenance and rebuilding to stay up to date. Mods are easier for small modifications.
 
 # t3code-mods
 
 A mod loader for the T3 Code desktop app (`t3code-bin`, Electron). It loads mods from
 `~/.t3/mods/` into T3: main-process hooks, userscripts, custom CSS, and source patches on the
 web bundle.
-(slop)
 
 ## How it hooks in
 <details>
@@ -65,8 +64,9 @@ Copy any folder in `examples/` into `~/.t3/mods/` to use it.
 | `close-to-tray` | `main.cjs` only. Closing the window hides it to a tray icon; quit from the tray menu. |
 | `commit-only`   | `patches.cjs` + `renderer.js`. With uncommitted changes, the main git button is always plain **Commit**, never "Commit & push" or "Commit, push & PR". Those two move to the dropdown instead, and run like the stock button. |
 | `pr-draft-page` | A patch, a renderer hook and a main-process handler working together. PR-creating git actions become push-only; once the push lands, the forge's new-PR page opens (GitHub compare, GitLab new MR, `upstream` remote for forks). |
+| `env-toggle`    | A patch that exposes T3's internal state (environment catalog, atom registry) to `renderer.js`, plus `style.css`. Adds an Environments button to the sidebar footer with an on/off switch per linked environment. |
 
-The patches in `commit-only` and `pr-draft-page` match minified code from T3 Code
+The patches in `commit-only`, `pr-draft-page` and `env-toggle` match minified code from T3 Code
 0.1.12–0.1.13 and may need updating on later versions; the loader output says when they stop
 applying.
 
