@@ -5,7 +5,7 @@ description: Create, change or fix a mod for the T3 Code desktop app (tray, butt
 
 Create or change a mod for T3 Code. This repo is the mod loader (see its README); mods are separate from it. Each mod is one folder in `~/.t3/mods/<name>/`. Don't put mods in this repo, and don't change the loader unless the mod truly can't be built without it. If it can't, say so and ask first. If the request is beyond what a mod can do at all, say so before writing anything: give a one-line reason why, and what it would take instead (fork T3, an upstream feature request, etc.).
 
-Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray`, `commit-only`, `pr-draft-page` and `env-toggle` are working mods (main-process only, patches plus a renderer hook, all three layers together, and a patch exposing internal state to a renderer UI).
+Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray`, `commit-only`, `pr-draft-page` and `env-toggle` are working mods (main-process only, a single patch, all three layers together, and a patch exposing internal state to a renderer UI).
 
 ## Mod anatomy
 Folder name = mod name (kebab-case). A folder whose name starts with `_` is disabled. Every file is optional; use the fewest that do the job. The loader decides which mods are enabled and which of these files each one has once, at startup. A file created after T3 started is ignored until the next restart, even `renderer.js` or `style.css`.
@@ -35,7 +35,7 @@ To read or drive T3's internal state (stores, atom registries, commands) from `r
 - Put the statement at module top level, not inside a component or hook. Code inside a function only runs when that function is called, e.g. when its component mounts.
 - Pick a chunk that loads at startup and already imports everything you need. Imports are in scope everywhere in the module, so a top-level statement can use them.
 - Minified names can only be captured within one regex match. If they appear far apart, use one bounded span (`[\s\S]{0,8000}?`) between the anchors and put the whole match back via `$1`.
-- `examples/env-toggle` is a working example: it exposes the environment catalog, the atom registry and `runCommand` from `useSettings-*.js`.
+- `examples/env-toggle` is a working example: it exposes the environment catalog, the atom registry, `runCommand` and the presentations atom from `main-*.js`, split over two patches because the names are too far apart for one match.
 
 ## Work on a disabled copy
 The user's running T3 re-reads `renderer.js` and `style.css` from `~/.t3/mods` whenever its page reloads. Build and test the mod as `~/.t3/mods/_<name>` (disabled), and only rename it to `<name>` once it works. When changing an existing mod, copy it to `_<name>`, work there, then move it back over the original.

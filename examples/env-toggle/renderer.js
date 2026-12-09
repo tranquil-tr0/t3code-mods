@@ -13,7 +13,11 @@ const PHASE_TEXT = {
   unsupported: "Needs an update",
 };
 
-const api = () => globalThis.__t3mods?.envToggle;
+// Both patches have run once all four fields are set.
+const api = () => {
+  const e = globalThis.__t3mods?.envToggle;
+  return e?.catalog && e.presentations ? e : undefined;
+};
 const errors = new Map();
 const pending = new Set();
 let popover = null;
