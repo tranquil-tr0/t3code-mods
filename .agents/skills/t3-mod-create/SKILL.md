@@ -5,7 +5,7 @@ description: Create, change or fix a mod for the T3 Code desktop app (tray, butt
 
 Create or change a mod for T3 Code. This repo is the mod loader (see its README); mods are separate from it. Each mod is one folder in `~/.t3/mods/<name>/`. Don't put mods in this repo, and don't change the loader unless the mod truly can't be built without it. If it can't, say so and ask first. If the request is beyond what a mod can do at all, say so before writing anything: give a one-line reason why, and what it would take instead (fork T3, an upstream feature request, etc.).
 
-Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray`, `commit-only`, `pr-draft-page` and `env-toggle` are working mods (main-process only, a single patch, all three layers together, and a patch exposing internal state to a renderer UI).
+Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray` and `env-toggle` are working mods (main-process only, and patches exposing internal state to a renderer UI).
 
 ## Mod anatomy
 Folder name = mod name (kebab-case). A folder whose name starts with `_` is disabled. Every file is optional; use the fewest that do the job. The loader decides which mods are enabled and which of these files each one has once, at startup. A file created after T3 started is ignored until the next restart, even `renderer.js` or `style.css`.
@@ -27,15 +27,17 @@ The mod runs before `app` is ready, so use `app.whenReady()` for anything that n
 
 **`renderer.js`**: the body of a function. `mod.name` is the mod's name, and `mod.invoke(channel, ...args)` returns a Promise from the matching `api.handle`. `globalThis.__t3mods` is a shared object that patches can call into. The page is sandboxed with no Node, so do privileged work (fs, git, shell, opening URLs) in `main.cjs` through `handle`. The app is React: prefer a `MutationObserver` or event delegation to one-shot DOM edits, because React re-renders will wipe them.
 
-**`style.css`**: class names are generated Tailwind classes and change between versions. Target `aria-label`, `role`, `data-*` attributes or the text structure.
+**`style.css`**: class names are generated Tailwind classes and change between versions. Target `aria-label`, `role`, `data-*` attributes or the text structure. Here and in `renderer.js`, prefer descendant selectors (`a b`) to `a > b` where they're specific enough, because T3 updates add wrapper elements.
 
-**`patches.cjs`**: `module.exports = [{ name, file: /^Chunk-.*\.js$/, find: /regex/, replace: "..." }]`. `file` matches the asset's file name, which has a content hash, so match the stable prefix only. Use patches only when the behaviour can't be reached from the DOM or `main.cjs`. Keep them small: the best patch routes a value through a hook, e.g. `x.action` becomes `(globalThis.__t3mods?.myHook?.(x.action)??x.action)`, so the logic lives in `renderer.js`. The loader prints a warning for any patch that never applied.
+**`patches.cjs`**: `module.exports = [{ name, file: /^Chunk-.*\.js$/, find: /regex/, replace: "..." }]`. `file` matches the asset's file name, which has a content hash, so match the stable prefix only. Use patches only when the behaviour can't be reached from the DOM or `main.cjs`. Keep them small: the best patch routes a value through a hook, e.g. `x.action` becomes `(globalThis.__t3mods?.myHook?.(x.action)??x.action)`, so the logic lives in `renderer.js`. The loader prints a warning for any patch that never applied, both to T3's terminal output and to the page's DevTools console, so the user can spot a broken patch without starting T3 from a terminal.
 
 To read or drive T3's internal state (stores, atom registries, commands) from `renderer.js`, expose the objects instead of hooking a value: insert `(globalThis.__t3mods??={}).myThing={store:$2,run:$3};` in front of a top-level `function` declaration. Some rules:
 - Put the statement at module top level, not inside a component or hook. Code inside a function only runs when that function is called, e.g. when its component mounts.
 - Pick a chunk that loads at startup and already imports everything you need. Imports are in scope everywhere in the module, so a top-level statement can use them.
 - Minified names can only be captured within one regex match. If they appear far apart, use one bounded span (`[\s\S]{0,8000}?`) between the anchors and put the whole match back via `$1`.
 - `examples/env-toggle` is a working example: it exposes the environment catalog, the atom registry, `runCommand` and the presentations atom from `main-*.js`, split over two patches because the names are too far apart for one match.
+
+**Server patches**: the loader doesn't patch T3's server process. If a mod has to (by wrapping the server's spawn in `main.cjs` and adding a `--require` hook), list the patches in `server-patches.cjs` in the `patches.cjs` format and have the hook read them from there, so `t3-mod-check` can check them. T3 discards the server's output, so report failures from `main.cjs`.
 
 ## Work on a disabled copy
 The user's running T3 re-reads `renderer.js` and `style.css` from `~/.t3/mods` whenever its page reloads. Build and test the mod as `~/.t3/mods/_<name>` (disabled), and only rename it to `<name>` once it works. When changing an existing mod, copy it to `_<name>`, work there, then move it back over the original.
@@ -84,8 +86,9 @@ grep t3mods "$fh/out.log"
 Stop it with `fh=$(cat /tmp/t3mod-test-home); kill -- -"$(cat "$fh/pid")"; rm -rf "$fh" /tmp/t3mod-test-home` (the minus kills the whole group), then check `pgrep -af 'remote-debugging-port=933[6]'` prints nothing. Don't use `pkill -f <pattern>`: the pattern also matches the shell running the command, so it kills itself.
 
 - **Loader output:** `grep t3mods "$fh/out.log"` shows the mods loaded, patches applied and errors.
-- **Getting past onboarding:** the blank instance opens on the welcome screen, which has no sidebar. Click "Start without an agent", then "Start", and the normal sidebar appears:
+- **Getting past onboarding:** the blank instance opens on the welcome screen, which has no sidebar. Click "Skip for now" (sign-in), "Start without an agent", then "Start", and the normal sidebar appears:
   ```sh
+  node $SKILL/cdp-eval.mjs '([...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Skip for now")?.click(), 1)'
   node $SKILL/cdp-eval.mjs '([...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Start without an agent")?.click(), 1)'
   node $SKILL/cdp-eval.mjs '([...document.querySelectorAll("button")].filter(b=>b.textContent.trim()==="Start").forEach(b=>b.click()), 1)'
   ```

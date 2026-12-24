@@ -13,10 +13,10 @@ const PHASE_TEXT = {
   unsupported: "Needs an update",
 };
 
-// Both patches have run once all four fields are set.
+// All patches have run once all four fields are set.
 const api = () => {
   const e = globalThis.__t3mods?.envToggle;
-  return e?.catalog && e.presentations ? e : undefined;
+  return e?.catalog && e.registry && e.run && e.presentations ? e : undefined;
 };
 const errors = new Map();
 const pending = new Set();
@@ -156,7 +156,7 @@ function ensureButton() {
     if (!settings) return;
     createItem(settings.closest('[data-sidebar="menu-item"]'), settings);
   }
-  const menu = document.querySelector('[data-sidebar="footer"] > [data-sidebar="menu"]');
+  const menu = document.querySelector('[data-sidebar="footer"] [data-sidebar="menu"]');
   if (!menu) return;
   const updates = [...menu.children].find(
     (li) => li !== item && !li.querySelector(':scope > [data-sidebar="menu-button"]'),

@@ -41,6 +41,8 @@ the code, and that mod's regex needs updating.
 
 Tell the clanker to write one: `.agents/skills/t3-mod-create/` is a skill for writing mods with t3code-mods.
 
+After a T3 update, `.agents/skills/t3-mod-check/` checks every installed mod against the new version without launching T3 (`node .agents/skills/t3-mod-check/check.mjs`).
+
 <details>
 <summary>Details for writing by hand, or if you are an agent</summary>
 
@@ -62,12 +64,10 @@ Copy any folder in `examples/` into `~/.t3/mods/` to use it.
 |-----------------|---------------|
 | `example-mod`   | The API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four file types. |
 | `close-to-tray` | `main.cjs` only. Closing the window hides it to a tray icon; quit from the tray menu. |
-| `commit-only`   | One `patches.cjs` patch. With uncommitted changes, the main git button is always plain **Commit**, never "Commit & push" or "Commit, push & PR". Push and Create PR stay in the stock dropdown. |
-| `pr-draft-page` | A patch, a renderer hook and a main-process handler working together. PR-creating git actions become push-only; once the push lands, the forge's new-PR page opens (GitHub compare, GitLab new MR, `upstream` remote for forks). |
 | `env-toggle`    | A patch that exposes T3's internal state (environment catalog, atom registry) to `renderer.js`, plus `style.css`. Adds an Environments button to the sidebar footer with an on/off switch per linked environment. |
 
-The patches in `commit-only`, `pr-draft-page` and `env-toggle` match minified code from T3 Code
-0.1.15 and may need updating on later versions; the loader output says when they stop
+The patches in `env-toggle` match minified code from T3 Code
+0.1.17 and may need updating on later versions; the loader output says when they stop
 applying.
 
 </details>
