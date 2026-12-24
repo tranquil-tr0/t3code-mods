@@ -1,9 +1,5 @@
 "use strict";
-// T3 Code mod loader entry.
-//
-// app.asar's boot.cjs is patched (tools/patch-asar.cjs) to require ~/.t3/mod-loader
-// (a symlink to this directory). Mods themselves live in ~/.t3/mods. Install the mod hooks, then boot the stock app exactly like the
-// original boot.cjs. A broken mod setup must never stop the app from starting.
+// Install the mod hooks, then boot the stock app exactly like the original boot.cjs.
 const path = require("node:path");
 const { app } = require("electron");
 

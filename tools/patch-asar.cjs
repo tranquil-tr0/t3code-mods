@@ -1,6 +1,4 @@
 "use strict";
-// Point T3 Code's entry stub (boot.cjs inside app.asar) at the user's mod loader.
-//
 // The new stub is padded to boot.cjs's exact byte length and written in place, so the asar
 // needs no repacking. Asar integrity validation is off in this build (checked with
 // @electron/fuses), so the stale per-file hash in the header is never checked.
@@ -8,13 +6,9 @@
 // Run with the app's own runtime (no Node install needed; ELECTRON_NO_ASAR so fs sees the
 // archive as a plain file):
 //   ELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 /opt/t3code-bin/t3code patch-asar.cjs [app.asar] [--check]
-//
-// The stub loads $HOME/.t3/mod-loader (a symlink to this repo's loader/). If that's
-// missing, it boots the stock app. A boot.cjs carrying an older stub is re-patched.
 
 const fs = require("node:fs");
 
-// Must fit in the stock boot.cjs (103 bytes in 0.1.12), hence the terseness.
 const STUB = 'var p=process.env.HOME+"/.t3/mod-loader";require(require("fs").existsSync(p)?p:"./main.cjs")';
 const ENTRY = ["apps", "desktop", "dist-electron", "boot.cjs"];
 

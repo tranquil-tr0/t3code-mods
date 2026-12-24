@@ -1,5 +1,4 @@
 "use strict";
-// Closing the main window hides it to a tray icon. Quit from the tray menu (or Ctrl+Q / app menu).
 const path = require("node:path");
 
 module.exports = (api) => {
@@ -8,7 +7,6 @@ module.exports = (api) => {
   let tray = null;
   let win = null;
 
-  // Registered before the stock app's handler, so the flag is set before it starts tearing down.
   app.on("before-quit", () => {
     quitting = true;
   });

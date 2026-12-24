@@ -1,9 +1,4 @@
 "use strict";
-// Expose the environment catalog, runCommand, the atom registry and the presentations atom on
-// globalThis.__t3mods.envToggle so renderer.js can list environments and switch them on/off
-// exactly like the toggle in Settings → Connections (catalog.setEnabled).
-// All of them are imports of the main chunk, but too far apart for one match, so each patch
-// inserts a top-level statement before a top-level function.
 const expose = (fields) => `Object.assign((globalThis.__t3mods??={}).envToggle??={},{${fields}});`;
 module.exports = [
   {

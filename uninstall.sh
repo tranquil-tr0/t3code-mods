@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Removes the hook and restores a stock app.asar by reinstalling the package.
 set -euo pipefail
 sudo rm -f /etc/pacman.d/hooks/t3code-mods.hook
 sudo rm -rf /usr/local/lib/t3code-mods

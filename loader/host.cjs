@@ -1,6 +1,4 @@
 "use strict";
-// Mod host: discovers mods and installs the main-process, renderer and asset-patch hooks.
-// Loaded by index.cjs before the stock app boots.
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -18,7 +16,8 @@ function log(level, ...parts) {
 
 const stockPkg = JSON.parse(fs.readFileSync(path.join(ASAR_PATH, "package.json"), "utf8"));
 
-// ---- discover mods ------------------------------------------------------------------------
+const isEnabledMod = (entry) => entry.isDirectory() && !entry.name.startsWith("_") && !entry.name.startsWith(".");
+
 function loadMods() {
   let entries = [];
   try {
@@ -28,8 +27,7 @@ function loadMods() {
     return [];
   }
   return entries
-    // `_name` = disabled mod. Hidden folders (e.g. a .git) aren't mods at all.
-    .filter((e) => e.isDirectory() && !e.name.startsWith("_") && !e.name.startsWith("."))
+    .filter(isEnabledMod)
     .map((e) => {
       const dir = path.join(MODS_DIR, e.name);
       const file = (name) => (fs.existsSync(path.join(dir, name)) ? path.join(dir, name) : null);
@@ -48,8 +46,6 @@ function loadMods() {
 const mods = loadMods();
 log("info", `T3 Code ${stockPkg.version}; mods: ${mods.map((m) => m.name).join(", ") || "(none)"}`);
 
-// ---- asset patches (string/regex replacements on the web client bundle) --------------------
-/** @type {{mod: string, name: string, file: RegExp, find: RegExp | string, replace: any, hits: number}[]} */
 const patches = [];
 for (const mod of mods) {
   if (!mod.patches) continue;
@@ -99,7 +95,6 @@ function reportUnappliedPatches(webContents) {
   webContents.executeJavaScript(`console.warn(${JSON.stringify(`[t3mods] ${message}`)})`).catch(() => {});
 }
 
-// ---- main-process mods --------------------------------------------------------------------
 const mainWindowListeners = [];
 let mainWindow = null;
 
@@ -136,7 +131,6 @@ for (const mod of mods) {
   }
 }
 
-// ---- renderer: bridge preload, CSS, scripts -----------------------------------------------
 app.on("ready", () => {
   session.defaultSession.registerPreloadScript({
     type: "frame",
@@ -154,8 +148,7 @@ function readOrNull(file) {
   }
 }
 
-function injectRenderer(webContents) {
-  // Re-read from disk on every load, so Ctrl+R picks up edits without restarting the app.
+function injectRendererFromDisk(webContents) {
   for (const mod of mods) {
     if (mod.style) {
       const css = readOrNull(mod.style);
@@ -182,7 +175,7 @@ app.on("browser-window-created", (_event, window) => {
   let isMain = false;
   webContents.on("dom-ready", () => {
     if (!webContents.getURL().startsWith(DESKTOP_ORIGIN)) return;
-    injectRenderer(webContents);
+    injectRendererFromDisk(webContents);
     setTimeout(() => !webContents.isDestroyed() && reportUnappliedPatches(webContents), 15_000);
     // The main window is the one serving the app with <webview> enabled; aux windows and the
     // splash screen don't match.

@@ -1,6 +1,3 @@
-// Sidebar-footer button that lists linked environments with an on/off switch each, the same
-// switch as Settings → Connections. Data and the toggle come from patches.cjs
-// (globalThis.__t3mods.envToggle).
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>`;
 
 const PHASE_TEXT = {
@@ -13,8 +10,7 @@ const PHASE_TEXT = {
   unsupported: "Needs an update",
 };
 
-// All patches have run once all four fields are set.
-const api = () => {
+const apiOncePatched = () => {
   const e = globalThis.__t3mods?.envToggle;
   return e?.catalog && e.registry && e.run && e.presentations ? e : undefined;
 };
@@ -23,7 +19,7 @@ const pending = new Set();
 let popover = null;
 
 function environments() {
-  const e = api();
+  const e = apiOncePatched();
   if (!e) return [];
   return [...e.registry.get(e.presentations).entries()]
     .filter(([, p]) => p.entry.target._tag !== "PrimaryConnectionTarget")
@@ -41,7 +37,7 @@ function status(env) {
 }
 
 async function setEnabled(id, enabled) {
-  const e = api();
+  const e = apiOncePatched();
   pending.add(id);
   errors.delete(id);
   render();
@@ -146,10 +142,9 @@ function createItem(template, settings) {
   item.append(button);
 }
 
-// Keep the item on the right, just before the updates item (the first footer item that isn't a
-// sidebar menu button), or last if there is none. React reorders/re-mounts the list on navigation,
-// so this re-checks on every DOM change and only moves our own node. Settings is only needed
-// once, as the style template; other pages (e.g. pull requests) have a different footer.
+// React reorders/re-mounts the list on navigation, so this re-checks on every DOM change and only
+// moves our own node. Settings is only needed once, as the style template; other pages (e.g. pull
+// requests) have a different footer.
 function ensureButton() {
   if (!item) {
     const settings = document.querySelector('[data-sidebar="footer"] [data-sidebar="menu-item"] button[aria-label="Settings"]');
@@ -158,9 +153,7 @@ function ensureButton() {
   }
   const menu = document.querySelector('[data-sidebar="footer"] [data-sidebar="menu"]');
   if (!menu) return;
-  const updates = [...menu.children].find(
-    (li) => li !== item && !li.querySelector(':scope > [data-sidebar="menu-button"]'),
-  ) ?? null;
+  const updates = menu.querySelector(":scope > [data-sidebar-update]");
   if (item.parentElement !== menu || item.nextElementSibling !== updates) {
     menu.insertBefore(item, updates);
     renderButton();
@@ -178,7 +171,7 @@ new MutationObserver(ensureButton).observe(document.body, { childList: true, sub
 ensureButton();
 
 const subscribe = () => {
-  const e = api();
+  const e = apiOncePatched();
   if (!e) return setTimeout(subscribe, 500);
   e.registry.subscribe(e.presentations, render, { immediate: true });
 };

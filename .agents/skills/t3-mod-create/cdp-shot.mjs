@@ -1,4 +1,3 @@
-// Screenshot the test instance's T3 page to a PNG (2x scale).
 // Usage: node cdp-shot.mjs out.png [x y width height]   (CDP_PORT defaults to 9336)
 import { writeFileSync } from "node:fs";
 

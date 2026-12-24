@@ -87,6 +87,5 @@
 .t3m-env-switch[aria-checked="true"]::after { transform: translateX(12px); }
 .t3m-env-switch:disabled { opacity: .5; cursor: default; }
 
-/* Sit on the right, just left of the updates item: take over its ml-auto. */
 [data-t3m-env-item] { margin-left: auto; }
-[data-t3m-env-item] + li { margin-left: 0; }
+[data-t3m-env-item] + [data-sidebar-update] { margin-left: 0; }

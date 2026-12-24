@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Check every mod in ~/.t3/mods against the installed T3 Code, without launching it.
-// Patches are applied like loader/host.cjs does (mods sorted by name, each patch in order, on
-// every web-client .js file whose name matches `file`), reading the bundle straight from app.asar.
 // Usage: node check.mjs [mod...] [--all] [--asar <path>] [--mods <dir>]
 //   mod...  report only these; the other enabled mods are still applied, as in the loader
 //   --all   also check disabled `_` mods
@@ -65,7 +62,7 @@ const version = JSON.parse(readAsar("package.json")).version;
 const require = createRequire(import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "t3-mod-check-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
-/** Syntax error in `file`, or null. */
+
 function nodeCheck(file) {
   // `node --check` prints the offending (minified, huge) line before the error, and exits before a
   // pipe has taken all of it, so send stderr to a file.
@@ -78,7 +75,15 @@ function nodeCheck(file) {
   return (lines.find((l) => /^\w*Error\b/.test(l)) ?? "syntax error").slice(0, 200);
 }
 
-// --- pick mods ---
+function functionBodyError(file) {
+  try {
+    new Function(fs.readFileSync(file, "utf8"));
+    return null;
+  } catch (error) {
+    return error.message;
+  }
+}
+
 const baseName = (name) => name.replace(/^_/, "");
 const folders = fs.readdirSync(MODS_DIR, { withFileTypes: true })
   .filter((e) => e.isDirectory() && !e.name.startsWith("."))
@@ -99,8 +104,6 @@ if (clash) {
   process.exit(2);
 }
 
-// --- load mods ---
-/** patches.cjs applies to the web client; server-patches.cjs to the server (applied by the mod itself). */
 const targets = [
   { file: "patches.cjs", assets: listFiles(CLIENT_DIR, ".js"), patches: [] },
   { file: "server-patches.cjs", assets: listFiles(SERVER_DIR, ".mjs"), patches: [] },
@@ -133,15 +136,11 @@ for (const mod of mods) {
     if (error) mod.problems.push(`${file} has a syntax error: ${error}`);
   }
   if (files.includes("renderer.js")) {
-    try {
-      new Function(fs.readFileSync(path.join(mod.dir, "renderer.js"), "utf8")); // it's a function body
-    } catch (error) {
-      mod.problems.push(`renderer.js has a syntax error: ${error.message}`);
-    }
+    const error = functionBodyError(path.join(mod.dir, "renderer.js"));
+    if (error) mod.problems.push(`renderer.js has a syntax error: ${error}`);
   }
 }
 
-// --- apply patches like the loader, then make sure every patched chunk still parses ---
 const countMatches = (find, source) =>
   typeof find === "string"
     ? source.split(find).length - 1
@@ -171,15 +170,13 @@ function applyPatches({ assets, patches }) {
     if (!touched.size) continue;
     const error = parseError(base, source);
     if (!error) continue;
-    // Blame the mods whose patches break the chunk on their own; else the combination.
-    const alone = [...touched].filter((mod) =>
+    const breaksAlone = [...touched].filter((mod) =>
       parseError(base, relevant.filter((p) => p.mod === mod).reduce((s, p) => s.replace(p.find, p.replace), original)));
-    for (const mod of alone.length ? alone : touched)
-      mod.problems.push(`patched ${base} no longer parses${alone.length ? "" : " (only together with the other mods patching it)"}: ${error}`);
+    for (const mod of breaksAlone.length ? breaksAlone : touched)
+      mod.problems.push(`patched ${base} no longer parses${breaksAlone.length ? "" : " (only together with the other mods patching it)"}: ${error}`);
   }
 }
 
-/** Where a patch that no longer applies would match now. */
 function relocationHint({ assets, sources }, patch) {
   if (!sources.length) for (const asset of assets) sources.push({ base: path.posix.basename(asset), source: readAsar(asset) });
   const found = sources
@@ -208,7 +205,6 @@ for (const target of targets) {
   report({ ...target, sources: [] });
 }
 
-// --- print ---
 const shown = names.length ? mods.filter((mod) => names.includes(mod.name)) : mods;
 console.log(`T3 Code ${version} · ${MODS_DIR}`);
 let broken = 0;

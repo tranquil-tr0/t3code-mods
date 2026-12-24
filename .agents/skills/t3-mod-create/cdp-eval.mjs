@@ -1,4 +1,3 @@
-// Evaluate a JS expression in the test instance's T3 page and print the result as JSON.
 // Usage: node cdp-eval.mjs '<expression>'   (promises are awaited; CDP_PORT defaults to 9336)
 const port = process.env.CDP_PORT ?? "9336";
 const targets = await (await fetch(`http://localhost:${port}/json`)).json();

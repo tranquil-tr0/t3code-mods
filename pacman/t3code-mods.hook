@@ -1,5 +1,3 @@
-# Re-patch T3 Code's boot stub after every install/upgrade of t3code-bin (the upgrade replaces
-# app.asar with a stock copy). Installed by install.sh; the patcher is a root-owned copy.
 [Trigger]
 Operation = Install
 Operation = Upgrade
