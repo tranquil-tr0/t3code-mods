@@ -113,10 +113,10 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..752a60c071a20dd6ff5239b8545d4222
                        if (item.kind === "group") {
 diff --git a/apps/web/src/components/bots/BotDialog.tsx b/apps/web/src/components/bots/BotDialog.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49ccd4668cd0
+index 0000000000000000000000000000000000000000..c3bae75ae1ecbfc017bc5971169fe27b5cf0cadd
 --- /dev/null
 +++ b/apps/web/src/components/bots/BotDialog.tsx
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,296 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -125,9 +125,8 @@ index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49cc
 +import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { useMessages } from "gt-react";
-+import { useState } from "react";
++import { type ReactNode, useState } from "react";
 +
-+import { newThreadId } from "../../lib/utils";
 +import { useScratchProject } from "../../hooks/useScratchProject";
 +import { useProjects } from "../../state/entities";
 +import { useEnvironments } from "../../state/environments";
@@ -147,15 +146,9 @@ index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49cc
 +import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 +import { Switch } from "../ui/switch";
 +import { Textarea } from "../ui/textarea";
-+import {
-+  BOT_DESIGN_IDS,
-+  BOT_DESIGNS,
-+  type BotDesign,
-+  botDesign,
-+  botName,
-+  MANAGER_ROLE,
-+} from "./bot";
-+import { BotFace } from "./BotFace";
++import { botName, MANAGER_ROLE } from "./bot";
++import { BOT_COLOR_VALUES, BotFace } from "./BotFace";
++import { BOT_COLORS, BOT_DESIGNS, type BotLook, randomBotLook, readBotLook } from "./botLook";
 +import { useBotActions } from "./useBotActions";
 +
 +export type BotDialogRequest =
@@ -195,12 +188,10 @@ index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49cc
 +      !isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
 +  );
 +  const [name, setName] = useState(request.kind === "new" ? "" : botName(request.thread.title));
-+  // Known before the thread exists, because the colour follows from it.
-+  const [threadId] = useState(() => (request.kind === "new" ? newThreadId() : request.thread.id));
-+  const [design, setDesign] = useState<BotDesign>(() =>
-+    request.kind === "edit"
-+      ? botDesign(request.thread.title, request.thread.id)
-+      : BOT_DESIGN_IDS[Math.floor(Math.random() * BOT_DESIGN_IDS.length)]!,
++  const [look, setLook] = useState<BotLook>(() =>
++    request.kind === "new"
++      ? randomBotLook()
++      : readBotLook(scopeThreadRef(request.thread.environmentId, request.thread.id)),
 +  );
 +  const [role, setRole] = useState(MANAGER_ROLE);
 +  const [projectKey, setProjectKey] = useState(
@@ -220,7 +211,7 @@ index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49cc
 +    return environments.length > 1 && machine ? `${entry.title} (${machine.label})` : entry.title;
 +  };
 +
-+  const draft = { name, design, role };
++  const draft = { name, look, role };
 +  const canSubmit = !busy && name.trim() && role.trim() && environmentId !== null;
 +
 +  const run = async (groupsAreOff: boolean): Promise<ScopedThreadRef | null> => {
@@ -232,7 +223,7 @@ index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49cc
 +    }
 +    // A failure to open the folder without a project shows its own message.
 +    const home = project ?? (await openScratchProject(environmentId));
-+    return home ? actions.create(home, threadId, draft) : null;
++    return home ? actions.create(home, draft) : null;
 +  };
 +
 +  const submit = async (groupsAreOff: boolean) => {
@@ -283,28 +274,31 @@ index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49cc
 +                onChange={(event) => setName(event.currentTarget.value)}
 +              />
 +            </div>
-+            <fieldset className="space-y-1.5" disabled={busy}>
-+              <legend className="font-medium text-sm">Look</legend>
-+              <div className="grid grid-cols-4 gap-1 sm:grid-cols-8">
-+                {BOT_DESIGN_IDS.map((id) => (
-+                  <label
-+                    key={id}
-+                    className="flex cursor-pointer justify-center rounded-lg p-2.5 hover:bg-accent has-checked:bg-accent has-checked:ring-2 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring"
-+                    title={BOT_DESIGNS[id].name}
-+                  >
-+                    <input
-+                      type="radio"
-+                      name="bot-design"
-+                      className="sr-only"
-+                      aria-label={BOT_DESIGNS[id].name}
-+                      checked={id === design}
-+                      onChange={() => setDesign(id)}
-+                    />
-+                    <BotFace threadId={threadId} design={id} status={null} className="size-10" />
-+                  </label>
-+                ))}
-+              </div>
-+            </fieldset>
++            <LookOptions
++              legend="Look"
++              name="design"
++              options={BOT_DESIGNS}
++              value={look.design}
++              disabled={busy}
++              onChange={(design) => setLook({ ...look, design })}
++            >
++              {(design) => <BotFace look={{ ...look, design }} status={null} className="size-10" />}
++            </LookOptions>
++            <LookOptions
++              legend="Color"
++              name="color"
++              options={BOT_COLORS}
++              value={look.color}
++              disabled={busy}
++              onChange={(color) => setLook({ ...look, color })}
++            >
++              {(color) => (
++                <span
++                  className="size-5 rounded-full"
++                  style={{ background: BOT_COLOR_VALUES[color].base }}
++                />
++              )}
++            </LookOptions>
 +            {request.kind === "new" ? (
 +              <div className="space-y-1.5">
 +                <Label htmlFor="bot-project">Project</Label>
@@ -379,6 +373,44 @@ index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49cc
 +        </form>
 +      </DialogPopup>
 +    </Dialog>
++  );
++}
++
++function LookOptions<T extends string>(props: {
++  readonly legend: string;
++  readonly name: string;
++  readonly options: ReadonlyArray<T>;
++  readonly value: T;
++  readonly disabled: boolean;
++  readonly onChange: (value: T) => void;
++  readonly children: (option: T) => ReactNode;
++}) {
++  return (
++    <fieldset className="space-y-1.5" disabled={props.disabled}>
++      <legend className="font-medium text-sm">{props.legend}</legend>
++      <div className="grid grid-cols-4 gap-1 sm:grid-cols-8">
++        {props.options.map((option) => {
++          const label = option[0]!.toUpperCase() + option.slice(1);
++          return (
++            <label
++              key={option}
++              className="flex cursor-pointer justify-center rounded-lg p-2.5 hover:bg-accent has-checked:bg-accent has-checked:ring-2 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring"
++              title={label}
++            >
++              <input
++                type="radio"
++                name={`bot-${props.name}`}
++                className="sr-only"
++                aria-label={label}
++                checked={option === props.value}
++                onChange={() => props.onChange(option)}
++              />
++              {props.children(option)}
++            </label>
++          );
++        })}
++      </div>
++    </fieldset>
 +  );
 +}
 diff --git a/apps/web/src/components/bots/BotFace.css b/apps/web/src/components/bots/BotFace.css
@@ -627,14 +659,15 @@ index 0000000000000000000000000000000000000000..9bb67190e62fa245202784df2f8531c5
 +}
 diff --git a/apps/web/src/components/bots/BotFace.tsx b/apps/web/src/components/bots/BotFace.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..2ad5bbbde8d0936d7be261d878768dff1c5dd144
+index 0000000000000000000000000000000000000000..2bcf7fe42c1a177387af27e05d9074aefeb94c9c
 --- /dev/null
 +++ b/apps/web/src/components/bots/BotFace.tsx
 @@ -0,0 +1,396 @@
 +import { type CSSProperties, type ReactNode, useId } from "react";
 +
 +import { cn } from "../../lib/utils";
-+import { type BotDesign, type BotStatus, botHash } from "./bot";
++import type { BotStatus } from "./bot";
++import type { BotColor, BotDesign, BotLook } from "./botLook";
 +import "./BotFace.css";
 +
 +type FaceState = "idle" | "asks" | "failed" | "working" | "waiting" | "done";
@@ -649,16 +682,16 @@ index 0000000000000000000000000000000000000000..2ad5bbbde8d0936d7be261d878768dff
 +  done: "done",
 +};
 +
-+const COLORS = [
-+  { light: "#ff9c8f", base: "#ee6459", accent: "#ffd166" },
-+  { light: "#ffcf70", base: "#f09a26", accent: "#ef5b5b" },
-+  { light: "#8fe0a4", base: "#3fae66", accent: "#ffd166" },
-+  { light: "#7fe3da", base: "#1fa8a2", accent: "#ff9f6b" },
-+  { light: "#9accff", base: "#3f8eee", accent: "#ffd166" },
-+  { light: "#c4b2ff", base: "#7f5dec", accent: "#5eead4" },
-+  { light: "#ffb3d6", base: "#e55fa6", accent: "#7dd3fc" },
-+  { light: "#c3cbd8", base: "#7d899c", accent: "#4ade80" },
-+];
++export const BOT_COLOR_VALUES: Record<BotColor, { light: string; base: string; accent: string }> = {
++  coral: { light: "#ff9c8f", base: "#ee6459", accent: "#ffd166" },
++  amber: { light: "#ffcf70", base: "#f09a26", accent: "#ef5b5b" },
++  green: { light: "#8fe0a4", base: "#3fae66", accent: "#ffd166" },
++  teal: { light: "#7fe3da", base: "#1fa8a2", accent: "#ff9f6b" },
++  blue: { light: "#9accff", base: "#3f8eee", accent: "#ffd166" },
++  violet: { light: "#c4b2ff", base: "#7f5dec", accent: "#5eead4" },
++  pink: { light: "#ffb3d6", base: "#e55fa6", accent: "#7dd3fc" },
++  grey: { light: "#c3cbd8", base: "#7d899c", accent: "#4ade80" },
++};
 +
 +interface Paint {
 +  readonly fill: string;
@@ -935,14 +968,13 @@ index 0000000000000000000000000000000000000000..2ad5bbbde8d0936d7be261d878768dff
 + * the stylesheet can fade from one to the next.
 + */
 +export function BotFace(props: {
-+  readonly threadId: string;
-+  readonly design: BotDesign;
++  readonly look: BotLook;
 +  readonly status: BotStatus["kind"] | null;
 +  readonly className?: string;
 +}) {
 +  const gradientId = `bot-${useId().replace(/\W/g, "")}`;
-+  const shape = SHAPES[props.design];
-+  const { light, base, accent } = COLORS[botHash(props.threadId) % COLORS.length]!;
++  const shape = SHAPES[props.look.design];
++  const { light, base, accent } = BOT_COLOR_VALUES[props.look.color];
 +  const paint: Paint = { fill: `url(#${gradientId})`, base, accent };
 +  const state = props.status === null ? "idle" : STATE_BY_STATUS[props.status];
 +  return (
@@ -1029,10 +1061,10 @@ index 0000000000000000000000000000000000000000..2ad5bbbde8d0936d7be261d878768dff
 +}
 diff --git a/apps/web/src/components/bots/SidebarBots.tsx b/apps/web/src/components/bots/SidebarBots.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..697d0b82df2e118033e536e9db77f5784ad472bd
+index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f1765611f90990
 --- /dev/null
 +++ b/apps/web/src/components/bots/SidebarBots.tsx
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,475 @@
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 +import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1082,6 +1114,7 @@ index 0000000000000000000000000000000000000000..697d0b82df2e118033e536e9db77f578
 +import { type Bot, type BotStatus, collectBots, combineStatuses } from "./bot";
 +import type { BotDialogRequest } from "./BotDialog";
 +import { BotFace } from "./BotFace";
++import { useBotLook } from "./botLook";
 +import { readBotMemoryPath, useBotActions } from "./useBotActions";
 +
 +const BotDialog = lazy(() =>
@@ -1275,6 +1308,7 @@ index 0000000000000000000000000000000000000000..697d0b82df2e118033e536e9db77f578
 +  const openThread = useOpenThread();
 +  const [menuOpen, setMenuOpen] = useState(false);
 +  const [showAll, setShowAll] = useState(false);
++  const look = useBotLook(scopeThreadRef(thread.environmentId, thread.id));
 +  const isActive = keyOf(thread) === activeKey;
 +  const isShown = (entry: Bot["threads"][number], index: number) =>
 +    (expanded && (showAll || index < SHOWN_THREADS)) || keyOf(entry.thread) === activeKey;
@@ -1296,12 +1330,7 @@ index 0000000000000000000000000000000000000000..697d0b82df2e118033e536e9db77f578
 +          className={cn(ROW_BUTTON_CLASS, "gap-2.5 px-2 py-1.5")}
 +          onClick={() => void openThread(scopeThreadRef(thread.environmentId, thread.id))}
 +        >
-+          <BotFace
-+            threadId={thread.id}
-+            design={bot.design}
-+            status={status?.kind ?? null}
-+            className="size-8 shrink-0"
-+          />
++          <BotFace look={look} status={status?.kind ?? null} className="size-8 shrink-0" />
 +          <span className="min-w-0 flex-1">
 +            <span className="block truncate font-medium text-sm" dir="auto">
 +              {bot.name}
@@ -1513,10 +1542,10 @@ index 0000000000000000000000000000000000000000..697d0b82df2e118033e536e9db77f578
 +}
 diff --git a/apps/web/src/components/bots/bot.ts b/apps/web/src/components/bots/bot.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..2022e7f6670554f1cce69037e74f79214522f6a4
+index 0000000000000000000000000000000000000000..cad0081dfa79c47c16e1868adab06131d23112e0
 --- /dev/null
 +++ b/apps/web/src/components/bots/bot.ts
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,229 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import {
 +  hasUnseenCompletion,
@@ -1527,49 +1556,16 @@ index 0000000000000000000000000000000000000000..2022e7f6670554f1cce69037e74f7921
 +const BOT_MARK = "🤖";
 +export const BOT_MEMORY_FOLDER = "~/.t3/bots";
 +
-+/** Follows the mark in a title, so a bot looks the same on every client. */
-+export const BOT_DESIGNS = {
-+  bolt: { name: "Bolt", emoji: "⚡" },
-+  miso: { name: "Miso", emoji: "🐱" },
-+  boo: { name: "Boo", emoji: "👻" },
-+  telly: { name: "Telly", emoji: "📺" },
-+  orb: { name: "Orb", emoji: "🪐" },
-+  tune: { name: "Tune", emoji: "🎧" },
-+  sprout: { name: "Sprout", emoji: "🌱" },
-+  nimbo: { name: "Nimbo", emoji: "🌧" },
-+} as const;
-+export type BotDesign = keyof typeof BOT_DESIGNS;
-+export const BOT_DESIGN_IDS = Object.keys(BOT_DESIGNS) as BotDesign[];
-+
-+export function botHash(text: string): number {
-+  let value = 0;
-+  for (const char of text) value = (value * 31 + char.codePointAt(0)!) >>> 0;
-+  return value;
-+}
-+
 +export const isBotTitle = (title: string) => title.startsWith(BOT_MARK);
 +
-+const titleDesign = (title: string) =>
-+  BOT_DESIGN_IDS.find((id) => title.startsWith(BOT_MARK + BOT_DESIGNS[id].emoji));
++export const botName = (title: string): string =>
++  title
++    .slice(isBotTitle(title) ? BOT_MARK.length : 0)
++    // t3plus marks its bots with this.
++    .replace(/^\s*\[\[t3plus:bot:v1\]\]/, "")
++    .trim() || "Bot";
 +
-+/** A bot whose title names no design still always gets the same one. */
-+export const botDesign = (title: string, threadId: string): BotDesign =>
-+  titleDesign(title) ?? BOT_DESIGN_IDS[Math.floor(botHash(threadId) / 8) % BOT_DESIGN_IDS.length]!;
-+
-+export function botName(title: string): string {
-+  const design = titleDesign(title);
-+  const mark = isBotTitle(title) ? BOT_MARK + (design ? BOT_DESIGNS[design].emoji : "") : "";
-+  return (
-+    title
-+      .slice(mark.length)
-+      // t3plus marks its bots with this.
-+      .replace(/^\s*\[\[t3plus:bot:v1\]\]/, "")
-+      .trim() || "Bot"
-+  );
-+}
-+
-+export const botTitle = (name: string, design: BotDesign) =>
-+  `${BOT_MARK}${BOT_DESIGNS[design].emoji} ${botName(name)}`;
++export const botTitle = (name: string) => `${BOT_MARK} ${botName(name)}`;
 +
 +/** Ends the memory file's name, so the file is still found after the bot is renamed. */
 +const memorySuffix = (threadId: string) => `-${threadId.replace(/[^a-zA-Z0-9]/g, "").slice(-8)}.md`;
@@ -1688,7 +1684,6 @@ index 0000000000000000000000000000000000000000..2022e7f6670554f1cce69037e74f7921
 +export interface Bot {
 +  readonly thread: EnvironmentThreadShell;
 +  readonly name: string;
-+  readonly design: BotDesign;
 +  /** The threads in the bot's group, those that need the user first. */
 +  readonly threads: ReadonlyArray<BotThread>;
 +  /** The bot's and its threads' status in one line, coloured by the most urgent. */
@@ -1769,7 +1764,6 @@ index 0000000000000000000000000000000000000000..2022e7f6670554f1cce69037e74f7921
 +    return {
 +      thread,
 +      name: botName(thread.title),
-+      design: botDesign(thread.title, thread.id),
 +      threads: owned,
 +      status: combineStatuses(all),
 +    };
@@ -1781,18 +1775,111 @@ index 0000000000000000000000000000000000000000..2022e7f6670554f1cce69037e74f7921
 +    others,
 +  };
 +}
+diff --git a/apps/web/src/components/bots/botLook.ts b/apps/web/src/components/bots/botLook.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b75a513c9a819d63067894aa6e866f40ff1e8bd2
+--- /dev/null
++++ b/apps/web/src/components/bots/botLook.ts
+@@ -0,0 +1,86 @@
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import * as Schema from "effect/Schema";
++
++import {
++  readLocalStorageValue,
++  useLocalStorage,
++  writeLocalStorageValue,
++} from "../../hooks/useLocalStorage";
++
++export const BOT_DESIGNS = [
++  "bolt",
++  "miso",
++  "boo",
++  "telly",
++  "orb",
++  "tune",
++  "sprout",
++  "nimbo",
++] as const;
++export const BOT_COLORS = [
++  "coral",
++  "amber",
++  "green",
++  "teal",
++  "blue",
++  "violet",
++  "pink",
++  "grey",
++] as const;
++
++const BotLook = Schema.Struct({
++  design: Schema.Literals(BOT_DESIGNS),
++  color: Schema.Literals(BOT_COLORS),
++});
++export type BotLook = typeof BotLook.Type;
++export type BotDesign = BotLook["design"];
++export type BotColor = BotLook["color"];
++
++/** Kept by this app only: T3's server has no place for it. By scoped thread key. */
++const STORAGE_KEY = "t3mods:bots:looks";
++const Looks = Schema.Record(Schema.String, BotLook);
++const NO_LOOKS: typeof Looks.Type = {};
++
++/** What a bot looks like where nobody chose: the same each time, on every computer. */
++export function defaultBotLook(threadId: string): BotLook {
++  let hash = 0;
++  for (const char of threadId) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
++  return {
++    design: BOT_DESIGNS[Math.floor(hash / BOT_COLORS.length) % BOT_DESIGNS.length]!,
++    color: BOT_COLORS[hash % BOT_COLORS.length]!,
++  };
++}
++
++const randomOf = <T>(items: ReadonlyArray<T>) => items[Math.floor(Math.random() * items.length)]!;
++export const randomBotLook = (): BotLook => ({
++  design: randomOf(BOT_DESIGNS),
++  color: randomOf(BOT_COLORS),
++});
++
++export function useBotLook(ref: ScopedThreadRef): BotLook {
++  const [looks] = useLocalStorage(STORAGE_KEY, NO_LOOKS, Looks);
++  return looks[scopedThreadKey(ref)] ?? defaultBotLook(ref.threadId);
++}
++
++export const readBotLook = (ref: ScopedThreadRef): BotLook =>
++  readLocalStorageValue(STORAGE_KEY, NO_LOOKS, Looks)[scopedThreadKey(ref)] ??
++  defaultBotLook(ref.threadId);
++
++export function saveBotLook(ref: ScopedThreadRef, { design, color }: BotLook): void {
++  writeLocalStorageValue(
++    STORAGE_KEY,
++    (looks) => ({ ...looks, [scopedThreadKey(ref)]: { design, color } }),
++    NO_LOOKS,
++    Looks,
++  );
++}
++
++export function removeBotLook(ref: ScopedThreadRef): void {
++  const { [scopedThreadKey(ref)]: removed, ...others } = readLocalStorageValue(
++    STORAGE_KEY,
++    NO_LOOKS,
++    Looks,
++  );
++  if (removed) writeLocalStorageValue(STORAGE_KEY, others, NO_LOOKS, Looks);
++}
 diff --git a/apps/web/src/components/bots/bots.test.ts b/apps/web/src/components/bots/bots.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..c9b85e9103a114254119b56c0d34e0f492278fb2
+index 0000000000000000000000000000000000000000..c827c5b4044fe764794a482543e4d7a09e0ddd3f
 --- /dev/null
 +++ b/apps/web/src/components/bots/bots.test.ts
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,164 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { describe, expect, it } from "vite-plus/test";
 +
 +import {
-+  BOT_DESIGN_IDS,
-+  botDesign,
 +  botFirstMessage,
 +  botName,
 +  botMemoryPath,
@@ -1801,6 +1888,7 @@ index 0000000000000000000000000000000000000000..c9b85e9103a114254119b56c0d34e0f4
 +  findBotMemory,
 +  isBotTitle,
 +} from "./bot";
++import { defaultBotLook, readBotLook, removeBotLook, saveBotLook } from "./botLook";
 +
 +const thread = (id: string, title: string, overrides: object = {}) =>
 +  ({
@@ -1820,18 +1908,24 @@ index 0000000000000000000000000000000000000000..c9b85e9103a114254119b56c0d34e0f4
 +
 +describe("bot names and memory", () => {
 +  it("marks and unmarks a title once", () => {
-+    expect(botTitle("Rex", "miso")).toBe("🤖🐱 Rex");
-+    expect(botTitle(botTitle(" Rex ", "miso"), "orb")).toBe("🤖🪐 Rex");
-+    expect(botName("🤖🐱 Rex")).toBe("Rex");
-+    expect(botName("🤖 Rex")).toBe("Rex");
++    expect(botTitle(" Rex ")).toBe("🤖 Rex");
++    expect(botTitle(botTitle("Rex"))).toBe("🤖 Rex");
 +    expect(botName("🤖 🐱 Rex")).toBe("🐱 Rex");
 +    expect(botName("Rex")).toBe("Rex");
 +    expect(isBotTitle("🐱 Rex")).toBe(false);
 +  });
 +
-+  it("reads the design from the title, and always picks the same one without", () => {
-+    for (const id of BOT_DESIGN_IDS) expect(botDesign(botTitle("Rex", id), "a")).toBe(id);
-+    expect(botDesign("🤖 Rex", "a")).toBe(botDesign("🤖 Other", "a"));
++  it("keeps the look someone chose until it is removed, and otherwise always picks the same one", () => {
++    const [chosen, other] = ["a", "b"].map((id) =>
++      scopeThreadRef(EnvironmentId.make("env"), ThreadId.make(id)),
++    ) as [ScopedThreadRef, ScopedThreadRef];
++    saveBotLook(chosen, { design: "orb", color: "pink" });
++    expect(readBotLook(chosen)).toEqual({ design: "orb", color: "pink" });
++    expect(readBotLook(other)).toEqual(defaultBotLook("b"));
++    removeBotLook(other);
++    expect(readBotLook(chosen).design).toBe("orb");
++    removeBotLook(chosen);
++    expect(readBotLook(chosen)).toEqual(defaultBotLook("a"));
 +  });
 +
 +  it("finds the memory after a rename", () => {
@@ -1845,7 +1939,7 @@ index 0000000000000000000000000000000000000000..c9b85e9103a114254119b56c0d34e0f4
 +  });
 +
 +  it("drops the t3plus marker", () => {
-+    expect(botTitle("[[t3plus:bot:v1]] MANAGER", "boo")).toBe("🤖👻 MANAGER");
++    expect(botTitle("[[t3plus:bot:v1]] MANAGER")).toBe("🤖 MANAGER");
 +  });
 +
 +  it("gives the bot its role, thread and memory, and what to do first", () => {
@@ -1945,10 +2039,10 @@ index 0000000000000000000000000000000000000000..c9b85e9103a114254119b56c0d34e0f4
 +});
 diff --git a/apps/web/src/components/bots/useBotActions.ts b/apps/web/src/components/bots/useBotActions.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0eca9f529
+index 0000000000000000000000000000000000000000..c3fc10733aba96c97027d732bb2d34ee1a56efe6
 --- /dev/null
 +++ b/apps/web/src/components/bots/useBotActions.ts
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,184 @@
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 +import {
@@ -1960,12 +2054,12 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +  EnvironmentProject,
 +  EnvironmentThreadShell,
 +} from "@t3tools/client-runtime/state/shell";
-+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 +import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 +
-+import { newMessageId } from "../../lib/utils";
++import { newMessageId, newThreadId } from "../../lib/utils";
 +import { appAtomRegistry } from "../../rpc/atomRegistry";
 +import { readThreadShells, waitForThreadShell } from "../../state/entities";
 +import { projectEnvironment } from "../../state/projects";
@@ -1973,14 +2067,8 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +import { threadEnvironment } from "../../state/threads";
 +import { useAtomCommand } from "../../state/use-atom-command";
 +import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-+import {
-+  type BotDesign,
-+  BOT_MEMORY_FOLDER,
-+  botFirstMessage,
-+  botName,
-+  botTitle,
-+  findBotMemory,
-+} from "./bot";
++import { BOT_MEMORY_FOLDER, botFirstMessage, botName, botTitle, findBotMemory } from "./bot";
++import { type BotLook, removeBotLook, saveBotLook } from "./botLook";
 +
 +function valueOrThrow<A, E>(result: AtomCommandResult<A, E>): A {
 +  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
@@ -1989,7 +2077,7 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +
 +export interface BotDraft {
 +  readonly name: string;
-+  readonly design: BotDesign;
++  readonly look: BotLook;
 +  readonly role: string;
 +}
 +
@@ -2019,10 +2107,11 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +
 +  const create = async (
 +    project: EnvironmentProject,
-+    threadId: ThreadId,
-+    { name, design, role }: BotDraft,
++    { name, look, role }: BotDraft,
 +  ): Promise<ScopedThreadRef> => {
 +    const { environmentId } = project;
++    const threadId = newThreadId();
++    const ref = scopeThreadRef(environmentId, threadId);
 +    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
 +    const modelSelection = config
 +      ? scheduledTaskDefaultModel(
@@ -2040,6 +2129,7 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +        .defaultRuntimeMode,
 +      interactionMode: "default" as const,
 +    };
++    saveBotLook(ref, look);
 +    valueOrThrow(
 +      await startTurn({
 +        environmentId,
@@ -2056,7 +2146,7 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +          bootstrap: {
 +            createThread: {
 +              projectId: project.id,
-+              title: botTitle(name, design),
++              title: botTitle(name),
 +              modelSelection,
 +              ...modes,
 +              branch: null,
@@ -2067,7 +2157,6 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +        },
 +      }),
 +    );
-+    const ref = scopeThreadRef(environmentId, threadId);
 +    await waitForThreadShell(ref);
 +    await pin(ref);
 +    return ref;
@@ -2082,8 +2171,16 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +    );
 +  };
 +
-+  const turnIntoBot = async (thread: EnvironmentThreadShell, { name, design, role }: BotDraft) => {
-+    await setTitle(thread, botTitle(name, design));
++  const edit = async (
++    thread: EnvironmentThreadShell,
++    { name, look }: Pick<BotDraft, "name" | "look">,
++  ) => {
++    saveBotLook(scopeThreadRef(thread.environmentId, thread.id), look);
++    await setTitle(thread, botTitle(name));
++  };
++
++  const turnIntoBot = async (thread: EnvironmentThreadShell, { name, look, role }: BotDraft) => {
++    await edit(thread, { name, look });
 +    valueOrThrow(
 +      await startTurn({
 +        environmentId: thread.environmentId,
@@ -2105,6 +2202,7 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +
 +  const turnIntoThread = async (thread: EnvironmentThreadShell) => {
 +    await setTitle(thread, botName(thread.title));
++    removeBotLook(scopeThreadRef(thread.environmentId, thread.id));
 +    await unpinThread({ environmentId: thread.environmentId, input: { threadId: thread.id } });
 +  };
 +
@@ -2112,8 +2210,7 @@ index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0
 +    enableThreadGroups,
 +    create,
 +    turnIntoBot,
-+    edit: (thread: EnvironmentThreadShell, { name, design }: BotDraft) =>
-+      setTitle(thread, botTitle(name, design)),
++    edit,
 +    turnIntoThread,
 +  };
 +}
@@ -2160,3 +2257,23 @@ index 3a8301a9fd12d2c5cf9a7aa8896a0744efc50b6a..fcdc3e2e8dcc18929447e3b2b24d4272
    ];
    const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
      ...(state.canContinueElsewhere
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index 246afda8504fb1207e1f62ac9cc444f419e3071d..8975926db83e9249a94a303b3b7193bfcacd05f9 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -70,6 +70,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
+ import { removeThreadDetailsExpanded } from "../threadDetailsExpandedStore";
+ import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
+ import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
++import { removeBotLook } from "../components/bots/botLook";
+ import { stackedThreadToast, toastManager } from "../components/ui/toast";
+ import { useClientSettings } from "./useSettings";
+ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+@@ -329,6 +330,7 @@ function clearDeletedThreadPanelState(ref: ScopedThreadRef) {
+   useDiffPanelStore.getState().removeThread(ref);
+   usePreviewMiniPlayerStore.getState().removeThread(ref);
+   removeThreadDetailsExpanded(ref);
++  removeBotLook(ref);
+ }
+ 
+ /** A No project thread that already has its own folder, on a server that can promote it. */
