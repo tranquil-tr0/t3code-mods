@@ -1,0 +1,152 @@
+T3-Version: 0.1.18
+
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..235fb183d23487786a4e8318b8d06b97e5f48488 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -46,6 +46,7 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
+ import { readIssueListPreferences } from "../issue/issueListPreferences";
+ import { IssueGlyph } from "../issue/issuePresentation";
+ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
++import { SidebarEnvironments } from "./SidebarEnvironments";
+ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+@@ -361,6 +362,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+           />
+         </>
+       )}
++      <SidebarEnvironments />
+       <SidebarThreadUndoNotice />
+       <SidebarHostPressureWarning />
+       <SidebarUpdatePill />
+diff --git a/apps/web/src/components/sidebar/SidebarEnvironments.tsx b/apps/web/src/components/sidebar/SidebarEnvironments.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..435066787bec999431901833aa4acdc0983b7476
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarEnvironments.tsx
+@@ -0,0 +1,124 @@
++import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
++import { ServerIcon } from "lucide-react";
++import { useState } from "react";
++
++import { environmentCatalog } from "../../connection/catalog";
++import { cn } from "../../lib/utils";
++import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
++import { useAtomCommand } from "../../state/use-atom-command";
++import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
++import { Switch } from "../ui/switch";
++
++const PHASE_LABELS: Record<EnvironmentConnectionPhase, string> = {
++  connected: "Connected",
++  connecting: "Connecting",
++  reconnecting: "Reconnecting",
++  available: "Not connected",
++  offline: "Offline",
++  error: "Connection failed",
++  unsupported: "Needs an update",
++};
++
++type Tone = "off" | "connected" | "pending" | "error";
++const TONE_DOTS: Record<Tone, string> = {
++  off: "bg-muted-foreground",
++  connected: "bg-success",
++  pending: "bg-warning",
++  error: "bg-destructive",
++};
++
++function toneOf({ entry, connection }: EnvironmentPresentation): Tone {
++  if (!entry.enabled) return "off";
++  if (connection.phase === "connected" || connection.phase === "error") return connection.phase;
++  return "pending";
++}
++
++function combinedTone(environments: ReadonlyArray<EnvironmentPresentation>): Tone {
++  const tones = environments.map(toneOf).filter((tone) => tone !== "off");
++  if (tones.length === 0) return "off";
++  if (tones.includes("error")) return "error";
++  return tones.includes("pending") ? "pending" : "connected";
++}
++
++/** Switches linked environments on and off, like Settings → Connections. */
++export function SidebarEnvironments() {
++  const linked = useEnvironments().environments.filter(
++    ({ entry }) => entry.target._tag !== "PrimaryConnectionTarget",
++  );
++  const on = linked.filter(({ entry }) => entry.enabled).length;
++  return (
++    <SidebarMenuItem className="ms-auto shrink-0 [&~li]:ms-0">
++      <Popover>
++        <SharedTooltipTrigger
++          render={
++            <PopoverTrigger
++              render={<SidebarMenuButton size="icon" type="button" aria-label="Environments" />}
++            />
++          }
++          label={linked.length > 0 ? `Environments: ${on} of ${linked.length} on` : "Environments"}
++        >
++          <ServerIcon />
++          {linked.length > 0 ? (
++            <span
++              aria-hidden
++              className={cn(
++                "absolute right-1 bottom-1 size-2 rounded-full ring-2 ring-sidebar",
++                TONE_DOTS[combinedTone(linked)],
++              )}
++            />
++          ) : null}
++        </SharedTooltipTrigger>
++        <PopoverPopup side="top" align="end" padding="compact" width="sm">
++          <PopoverTitle className="mb-1">Environments</PopoverTitle>
++          {linked.length === 0 ? (
++            <p className="text-muted-foreground text-xs">No linked environments</p>
++          ) : null}
++          {linked.map((environment) => (
++            <EnvironmentRow key={environment.environmentId} environment={environment} />
++          ))}
++        </PopoverPopup>
++      </Popover>
++    </SidebarMenuItem>
++  );
++}
++
++function EnvironmentRow({ environment }: { environment: EnvironmentPresentation }) {
++  const setEnabled = useAtomCommand(environmentCatalog.setEnabled, { reportFailure: false });
++  const [pending, setPending] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const { environmentId, label, entry, connection } = environment;
++
++  const onCheckedChange = async (enabled: boolean) => {
++    setPending(true);
++    setError(null);
++    const result = await setEnabled({ environmentId, enabled });
++    setPending(false);
++    if (result._tag === "Failure") setError(`Could not switch ${enabled ? "on" : "off"}`);
++  };
++
++  return (
++    <label className="flex cursor-pointer items-center gap-2 py-1.5">
++      <span
++        aria-hidden
++        className={cn("size-2 shrink-0 rounded-full", TONE_DOTS[toneOf(environment)])}
++      />
++      <span className="flex min-w-0 flex-1 flex-col">
++        <span className="truncate font-medium text-sm">{label}</span>
++        <span
++          className={cn("text-xs", error ? "text-destructive-foreground" : "text-muted-foreground")}
++        >
++          {error ?? (entry.enabled ? PHASE_LABELS[connection.phase] : "Off")}
++        </span>
++      </span>
++      <Switch
++        size="sm"
++        aria-label={label}
++        checked={entry.enabled}
++        disabled={pending || connection.phase === "unsupported"}
++        onCheckedChange={(enabled) => void onCheckedChange(enabled)}
++      />
++    </label>
++  );
++}

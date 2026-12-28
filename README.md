@@ -58,7 +58,8 @@ Rebuild button.
   `--skip-failed` builds without the mods that don't fit.
 - `--from owner/repo@ref` builds from a fork, and also accepts a URL or local folder. Only committed
   changes are used. Add `--t3-version` if the ref isn't a release tag.
-- Mods apply in name order. A `_` prefix disables one.
+- Mods apply in name order. A `_` prefix disables one. Each patch is saved against plain T3, so
+  the others can be turned off; `export` warns when a mod only works on top of another.
 - Mods that change the main process or server still need the loader.
 
 ## Writing a mod
@@ -82,15 +83,11 @@ folder with `_` to disable it. Every file is optional:
 
 ### Examples
 
-Copy any folder in `examples/` into `~/.t3/mods/` to use it.
+Copy a folder from `examples/` into `~/.t3/mods/` to use it.
 
-| example         | what it shows |
-|-----------------|---------------|
-| `example-mod`   | The API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four file types. |
-| `env-toggle`    | A patch that exposes T3's internal state (environment catalog, atom registry) to `renderer.js`, plus `style.css`. Adds an Environments button to the sidebar footer with an on/off switch per linked environment. |
-
-The patches in `env-toggle` match minified code from T3 Code
-0.1.17 and may need updating on later versions; the loader output says when they stop
-applying.
+| example       | what it shows |
+|---------------|---------------|
+| `example-mod` | The loader API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four file types. |
+| `env-toggle`  | A source patch, for T3 Code 0.1.18. Adds an Environments button to the sidebar footer with an on/off switch per linked environment. Run `node t3mods.mjs build` after copying it. |
 
 </details>
