@@ -63,7 +63,6 @@ Copy any folder in `examples/` into `~/.t3/mods/` to use it.
 | example         | what it shows |
 |-----------------|---------------|
 | `example-mod`   | The API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four file types. |
-| `close-to-tray` | `main.cjs` only. Closing the window hides it to a tray icon; quit from the tray menu. |
 | `env-toggle`    | A patch that exposes T3's internal state (environment catalog, atom registry) to `renderer.js`, plus `style.css`. Adds an Environments button to the sidebar footer with an on/off switch per linked environment. |
 
 The patches in `env-toggle` match minified code from T3 Code

@@ -5,7 +5,7 @@ description: Create, change or fix a mod for the T3 Code desktop app (tray, butt
 
 Create or change a mod for T3 Code. This repo is the mod loader (see its README); mods are separate from it. Each mod is one folder in `~/.t3/mods/<name>/`. Don't put mods in this repo, and don't change the loader unless the mod truly can't be built without it. If it can't, say so and ask first. If the request is beyond what a mod can do at all, say so before writing anything: give a one-line reason why, and what it would take instead (fork T3, an upstream feature request, etc.).
 
-Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `close-to-tray` and `env-toggle` are working mods (main-process only, and patches exposing internal state to a renderer UI).
+Read `examples/` in this repo before writing a mod. `example-mod` is the API template; `env-toggle` is a working mod (patches exposing internal state to a renderer UI).
 
 ## Mod anatomy
 Folder name = mod name (kebab-case). A folder whose name starts with `_` is disabled. Every file is optional; use the fewest that do the job. The loader decides which mods are enabled and which of these files each one has once, at startup. A file created after T3 started is ignored until the next restart, even `renderer.js` or `style.css`.
@@ -23,7 +23,7 @@ Folder name = mod name (kebab-case). A folder whose name starts with `_` is disa
 - `onMainWindow(cb)`, which calls `cb(BrowserWindow)` for the main T3 window.
 - `handle(channel, fn)`, which exposes `fn` to this mod's `renderer.js`. Only the T3 page can call it.
 
-The mod runs before `app` is ready, so use `app.whenReady()` for anything that needs it. App-level listeners you add now run before T3's own, which is how close-to-tray catches `before-quit` first.
+The mod runs before `app` is ready, so use `app.whenReady()` for anything that needs it. App-level listeners you add now run before T3's own.
 
 **`renderer.js`**: the body of a function. `mod.name` is the mod's name, and `mod.invoke(channel, ...args)` returns a Promise from the matching `api.handle`. `globalThis.__t3mods` is a shared object that patches can call into. The page is sandboxed with no Node, so do privileged work (fs, git, shell, opening URLs) in `main.cjs` through `handle`. The app is React: prefer a `MutationObserver` or event delegation to one-shot DOM edits, because React re-renders will wipe them.
 
