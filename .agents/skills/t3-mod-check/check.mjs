@@ -118,6 +118,10 @@ function entryProblem(p) {
 
 for (const mod of mods) {
   const files = fs.readdirSync(mod.dir);
+  if (files.includes("source.patch")) {
+    mod.notes.push("source.patch not checked here, build it");
+    if (files.includes("patches.cjs")) mod.problems.push("has both source.patch and patches.cjs; t3mods.mjs refuses to build it");
+  }
   for (const target of targets) {
     if (!files.includes(target.file)) continue;
     try {

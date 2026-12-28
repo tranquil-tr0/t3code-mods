@@ -60,13 +60,29 @@ Rebuild button.
   changes are used. Add `--t3-version` if the ref isn't a release tag.
 - Mods apply in name order. A `_` prefix disables one. Each patch is saved against plain T3, so
   the others can be turned off; `export` warns when a mod only works on top of another.
-- Mods that change the main process or server still need the loader.
+- Mods that change the main process or server still need the loader. The notice also says when the
+  loader is missing or a mod reports a problem.
+
+### Ready-made add-ons
+
+Add-ons that ship built files instead of source go in a mod folder too: `static/` is copied into
+the frontend, and the tags in `head.html` are added to the page's `<head>`. For example, for the
+desktop files of a [t3plus](https://github.com/alextyhwang/t3plus) release:
+
+```
+~/.t3/mods/t3plus/
+  static/t3plus/    the release's t3plus/ folder
+  head.html         <link rel="stylesheet" href="/t3plus/content.css" /><script src="/t3plus/content.js"></script>
+```
+
+An add-on has T3's full access, so only add ones you trust. To update one, replace its files and
+rebuild. To remove it, delete its folder and rebuild.
 
 ## Writing a mod
 
 Tell the clanker to write one: `.agents/skills/t3-mod-create/` is a skill for writing mods with t3code-mods.
 
-After a T3 update, `.agents/skills/t3-mod-check/` checks every installed mod against the new version without launching T3 (`node .agents/skills/t3-mod-check/check.mjs`).
+After a T3 update, `.agents/skills/t3-mod-check/` covers every installed mod: a trial build for source patches, and `check.mjs` for loader mods.
 
 <details>
 <summary>Details for writing by hand, or if you are an agent</summary>

@@ -96,14 +96,15 @@ function resolveSource({ from, "t3-version": explicitVersion }) {
 }
 
 /** Enabled mods with a source patch, in the order they are applied. */
-function listMods() {
+function modFolders() {
   return fs
     .readdirSync(MODS_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !/^[_.]/.test(entry.name))
     .map(({ name }) => ({ name, dir: path.join(MODS_DIR, name), patch: path.join(MODS_DIR, name, "source.patch") }))
-    .filter((mod) => fs.existsSync(mod.patch))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+const listMods = () => modFolders().filter((mod) => fs.existsSync(mod.patch));
 
 function checkout(dir, source) {
   if (!fs.existsSync(path.join(dir, ".git"))) {
@@ -121,6 +122,14 @@ function fetchPatchBase(dir, version) {
   if (run("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: dir }).status === 0) return;
   git(dir, "fetch", "--quiet", "--depth", "1", repoUrl(STOCK_REPO), `+refs/tags/v${version}:${ref}`);
 }
+
+const LOADER_FILES = ["main.cjs", "renderer.js", "style.css", "patches.cjs"];
+
+/** Enabled mods that need the loader for some or all of what they do. */
+const loaderMods = () =>
+  modFolders()
+    .filter(({ dir }) => LOADER_FILES.some((file) => fs.existsSync(path.join(dir, file))))
+    .map(({ name }) => name);
 
 function commit(dir, message) {
   const identity = ["-c", "user.name=t3mods", "-c", "user.email=t3mods@localhost", "-c", "commit.gpgSign=false"];
@@ -172,16 +181,38 @@ const install = (dir) =>
     { cwd: dir },
   );
 
+const STATIC_DIR = "static";
+const HEAD_FILE = "head.html";
+
+/** Adds ready-made files to the built frontend: a mod's static/ folder, and head.html's tags to the page. */
+function addStaticFiles(dist, mod) {
+  const from = path.join(mod.dir, STATIC_DIR);
+  if (fs.existsSync(from)) {
+    const existing = fs
+      .readdirSync(from, { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => path.relative(from, path.join(entry.parentPath, entry.name)))
+      .filter((file) => fs.existsSync(path.join(dist, file)));
+    if (existing.length > 0) fail(`${mod.name}: ${STATIC_DIR}/ would replace files that are already in the frontend:\n${existing.join("\n")}`);
+    fs.cpSync(from, dist, { recursive: true });
+  }
+  const head = path.join(mod.dir, HEAD_FILE);
+  if (fs.existsSync(head)) addToHead(dist, "</head>", (tag) => `${fs.readFileSync(head, "utf8").trim()}${tag}`);
+}
+
+function addToHead(dist, tag, replace) {
+  const index = path.join(dist, "index.html");
+  const html = fs.readFileSync(index, "utf8");
+  if (!html.includes(tag)) fail(`the built index.html has no ${tag}`);
+  fs.writeFileSync(index, html.replace(tag, replace));
+}
+
 function finishFrontend(dist, info) {
   const assets = path.join(dist, "t3mods");
   fs.mkdirSync(assets);
   fs.copyFileSync(path.join(import.meta.dirname, "frontend/notice.js"), path.join(assets, "notice.js"));
   fs.writeFileSync(path.join(assets, "build.json"), `${JSON.stringify(info, null, 2)}\n`);
-
-  const index = path.join(dist, "index.html");
-  const html = fs.readFileSync(index, "utf8");
-  if (!html.includes("<head>")) fail("the built index.html has no <head>");
-  fs.writeFileSync(index, html.replace("<head>", '<head><script src="/t3mods/notice.js"></script>'));
+  addToHead(dist, "<head>", (tag) => `${tag}<script src="/t3mods/notice.js"></script>`);
 }
 
 /** T3 saves the folder's real path, so the build must replace this folder and not a symlink. */
@@ -211,17 +242,25 @@ async function build(options) {
   if (problems.length > 0) fail(problems.join("\n\n"));
 
   const dist = path.join(SOURCE_DIR, "apps/web/dist");
+  const staticMods = modFolders().filter(({ dir }) => [STATIC_DIR, HEAD_FILE].some((name) => fs.existsSync(path.join(dir, name))));
+  for (const mod of staticMods) {
+    addStaticFiles(dist, mod);
+    console.log(`  added files of ${mod.name}`);
+  }
+  const included = [...new Set([...applied, ...staticMods.map(({ name }) => name)])].sort();
   finishFrontend(dist, {
     t3Version: source.t3Version,
     source: source.label,
     commit: commitId,
-    mods: applied,
+    mods: included,
+    loaderMods: loaderMods(),
+    installLoaderCommand: path.join(import.meta.dirname, "install.sh"),
     builtAt: new Date().toISOString(),
     // Without --from, the same command follows the installed version.
     rebuildCommand: options.from ? null : `${COMMAND} build`,
   });
   publish(dist);
-  console.log(`Built T3 Code ${source.t3Version} with ${applied.join(", ") || "no mods"}:\n  ${FRONTEND_DIR}`);
+  console.log(`Built T3 Code ${source.t3Version} with ${included.join(", ") || "no mods"}:\n  ${FRONTEND_DIR}`);
   console.log("First time: in T3 Code, open View > Use Custom Frontend… and paste that path.");
 }
 

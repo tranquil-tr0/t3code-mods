@@ -15,6 +15,8 @@ First check that T3 doesn't already have the feature: search its settings and do
 
 A mod can be both, e.g. a button that needs a privileged action. Loader mods can also inject into the page (`renderer.js`, `style.css`, `patches.cjs`; see the README). Older mods do that, but write new UI as a source mod, and move an old mod over when it needs more than a small fix. A mod can't have both `source.patch` and `patches.cjs`.
 
+An add-on that someone else ships as built files is a mod folder with `static/` and `head.html`; see the README. It gets T3's full access, so read its code and tell the user what it can reach before installing it.
+
 `$REPO` is this repo and `$SKILL` is this skill's folder.
 
 ## Source mods
@@ -54,7 +56,7 @@ The loader reads which files a mod has once, at startup, so adding a file or cha
 
 **`main.cjs`**: `module.exports = (api) => { ... }`, run in the main process before T3 boots. App-level listeners added here run before T3's own. Use `app.whenReady()` for anything that needs it. `api` has:
 - `electron`, `app`, `name`, `dir`, and `asarPath` for reading T3's bundled files.
-- `log(...)` and `error(...)`, which print `[t3mods]` lines to T3's output. There are no log files.
+- `log(...)` and `error(...)`, which print `[t3mods]` lines to T3's output. There are no log files. A modded frontend also shows errors to the user in a notice, so use `error` only for what they should know.
 - `onMainWindow(cb)`, which calls `cb(BrowserWindow)` for the main window.
 - `handle(channel, fn)`, which lets the page call `fn`. A source mod calls it with `window.t3modsBridge?.invoke("<name>", "<channel>", ...args)` and must cope when the loader isn't there.
 

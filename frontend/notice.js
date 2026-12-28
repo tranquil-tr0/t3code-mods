@@ -5,10 +5,21 @@
     window.desktopBridge?.getUpdateState(),
   ]);
   const running = state?.currentVersion;
-  if (!running || running === build.t3Version) return;
+  if (!running) return;
 
   const dismissedKey = "t3mods:dismissed-notice";
-  const problem = `${build.t3Version} ${running}`;
+  const bridge = window.t3modsBridge;
+  // Mods report failed patches and hooks up to 15 seconds after the page loads.
+  const loaderProblems = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20_000));
+    return bridge.invoke("t3mods", "problems");
+  };
+
+  const outdated = running !== build.t3Version;
+  const missingLoader = !bridge && build.loaderMods.length > 0;
+  const problems = outdated || missingLoader || !bridge ? [] : await loaderProblems();
+  if (!outdated && !missingLoader && problems.length === 0) return;
+  const problem = JSON.stringify([build.t3Version, running, missingLoader, problems]);
   if (localStorage.getItem(dismissedKey) === problem) return;
 
   const host = document.createElement("div");
@@ -46,20 +57,24 @@
     details.hidden = !detail;
   };
 
-  const outdated = `Your modded UI was built for T3 Code ${build.t3Version}, but this is ${running}.`;
-  if (!build.rebuildCommand) {
-    show(`${outdated} Build it again from a version of ${build.source} made for ${running}.`);
-  } else if (!window.t3modsBridge) {
-    show(`${outdated} Rebuild it with:`, build.rebuildCommand);
-  } else {
-    show(outdated);
+  const outdatedText = `Your modded UI was built for T3 Code ${build.t3Version}, but this is ${running}.`;
+  if (outdated && !build.rebuildCommand) {
+    show(`${outdatedText} Build it again from a version of ${build.source} made for ${running}.`);
+  } else if (outdated && !bridge) {
+    show(`${outdatedText} Rebuild it with:`, build.rebuildCommand);
+  } else if (outdated) {
+    show(outdatedText);
     rebuild.hidden = false;
+  } else if (missingLoader) {
+    show(`The mod loader isn't running, so these mods don't work: ${build.loaderMods.join(", ")}. Reinstall it, then restart T3:`, build.installLoaderCommand);
+  } else {
+    show("Some mods have problems:", problems.join("\n"));
   }
 
   rebuild.addEventListener("click", async () => {
     rebuild.disabled = true;
     show(`Rebuilding for T3 Code ${running}. This takes a minute or two, and T3 reloads when it's done.`);
-    const result = await window.t3modsBridge
+    const result = await bridge
       .invoke("t3mods", "rebuild")
       .catch((error) => ({ ok: false, message: error.message }));
     if (result.ok) return show("Rebuilt. Reloading…");

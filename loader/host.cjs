@@ -10,8 +10,12 @@ const { app, protocol, ipcMain, session } = electron;
 const ASAR_PATH = app.getAppPath();
 const MODS_DIR = process.env.T3MODS_DIR || path.join(require("node:os").homedir(), ".t3/mods");
 const DESKTOP_ORIGIN = "t3code://app";
+/** Everything that went wrong since T3 started, for the notice in a modded frontend. */
+const problems = new Set();
+
 function log(level, ...parts) {
   const text = parts.map((p) => (p instanceof Error ? p.stack : typeof p === "string" ? p : JSON.stringify(p))).join(" ");
+  if (level === "error") problems.add(text.split("\n", 1)[0]);
   (level === "error" ? console.error : console.log)(`[t3mods] [${level}] ${text}`);
 }
 
@@ -124,7 +128,9 @@ function makeApi(mod) {
 }
 
 // Used by the notice in a modded frontend (frontend/notice.js).
-makeApi({ name: "t3mods" }).handle("rebuild", rebuild);
+const noticeApi = makeApi({ name: "t3mods" });
+noticeApi.handle("rebuild", rebuild);
+noticeApi.handle("problems", () => [...problems]);
 
 for (const mod of mods) {
   if (!mod.main) continue;
