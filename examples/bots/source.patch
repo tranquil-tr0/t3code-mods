@@ -1542,7 +1542,7 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +}
 diff --git a/apps/web/src/components/bots/bot.ts b/apps/web/src/components/bots/bot.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..cad0081dfa79c47c16e1868adab06131d23112e0
+index 0000000000000000000000000000000000000000..bf8fe5667adadc25d42a3ffe29ec85996db13864
 --- /dev/null
 +++ b/apps/web/src/components/bots/bot.ts
 @@ -0,0 +1,229 @@
@@ -1606,7 +1606,7 @@ index 0000000000000000000000000000000000000000..cad0081dfa79c47c16e1868adab06131
 +  /** Whether the thread had a conversation before it became a bot. */
 +  readonly isConverted: boolean;
 +}): string {
-+  return `You are ${botName(input.name)}, a bot in T3 Code. Follow this role for this whole thread. Your thread id is ${input.threadId}.
++  return `You are a bot in T3 Code. Follow this role for this whole thread. Your thread id is ${input.threadId}.
 +
 +## Role
 +${input.role.trim()}
@@ -1869,10 +1869,10 @@ index 0000000000000000000000000000000000000000..b75a513c9a819d63067894aa6e866f40
 +}
 diff --git a/apps/web/src/components/bots/bots.test.ts b/apps/web/src/components/bots/bots.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..c827c5b4044fe764794a482543e4d7a09e0ddd3f
+index 0000000000000000000000000000000000000000..dcd2abaf95a7f5af408094cd74e67b74c6b3ec8b
 --- /dev/null
 +++ b/apps/web/src/components/bots/bots.test.ts
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,165 @@
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -1946,6 +1946,7 @@ index 0000000000000000000000000000000000000000..c827c5b4044fe764794a482543e4d7a0
 +    const input = { name: "Rex", threadId: "abc-12345678", role: " Review PRs. " };
 +    const message = botFirstMessage({ ...input, isConverted: false });
 +    expect(message).toContain("Your thread id is abc-12345678.");
++    expect(message).not.toContain("Rex");
 +    expect(message).toContain("## Role\nReview PRs.\n");
 +    expect(message).toContain("`~/.t3/bots/rex-12345678.md`");
 +    expect(message).toContain("introduce yourself");
