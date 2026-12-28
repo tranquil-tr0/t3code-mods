@@ -1,0 +1,2162 @@
+T3-Version: 0.1.18
+
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 51e109708f545aa6c362b861cf95a3241b1f0706..752a60c071a20dd6ff5239b8545d42223f8f3716 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -277,6 +277,8 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+ import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
++import { isBotTitle } from "./bots/bot";
++import { openBotDialog, SidebarBots, useBots, useWithoutBots } from "./bots/SidebarBots";
+ import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+ import {
+   composerDraftHasUserContent,
+@@ -1236,7 +1238,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const isSearchingThreads = threadSearchQuery.trim().length > 0;
+   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
+   const showThreadList = !isSearchingThreads && !showRecentSearches;
+-  const allThreads = useQuietThreadShells(isSearchingThreads);
++  const threadsWithBots = useQuietThreadShells(isSearchingThreads);
++  const threadsWithoutBots = useWithoutBots(threadsWithBots);
++  const allThreads = isSearchingThreads ? threadsWithBots : threadsWithoutBots;
+   const threads =
+     excludedEnvironmentIds.size === 0
+       ? allThreads
+@@ -1253,7 +1257,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const routeRowThreadKey =
+     routeThreadRef === null
+       ? null
+-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
++      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threadsWithBots));
+   // The open draft's first send names its thread in place; a finalized draft reached by
+   // navigation resolves through its redirect instead, and still reveals.
+   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
+@@ -1282,7 +1286,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     // An unsent draft's key names no thread, so it never scans the list.
+     findThread: (key) =>
+       key === routeRowThreadKey
+-        ? threads.find((candidate) => threadShellKey(candidate) === key)
++        ? threadsWithBots.find(
++            (candidate) =>
++              threadShellKey(candidate) === key &&
++              !excludedEnvironmentIds.has(candidate.environmentId),
++          )
+         : undefined,
+   });
+   const revealProjectGroup =
+@@ -1310,6 +1318,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     ? chosenProjectScope
+     : resolveProjectScope(widenedProjectScopeKeys);
+   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
++  const bots = useBots({
++    threads: threadsWithBots,
++    delegatedUnderParent,
++    excludedEnvironmentIds,
++    scopedProjectKeys,
++  });
+   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
+     const keys = filterSidebarProjectScopeKeysByEnvironment({
+       groups: projectGroups,
+@@ -3405,7 +3419,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         // Search results also reach threads in collapsed shelves, which are not rendered rows.
+         const thread =
+           threadByKeyRef.current.get(threadKey) ??
+-          searchableThreads.find((candidate) => threadShellKey(candidate) === threadKey);
++          searchableThreads.find((candidate) => threadShellKey(candidate) === threadKey) ??
++          readThreadShell(threadRef);
+         if (!thread) return;
+         const threadWorkspacePath =
+           thread.worktreePath ??
+@@ -3452,6 +3467,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                   threadCanStartHandoff(thread.handoff) &&
+                   readCanMoveThreads(threadRef.environmentId),
+                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
++                canTurnIntoBot: !isBotTitle(thread.title),
+                 canRename: !fromSearch,
+                 // With Labs off, an open window still offers its way back.
+                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+@@ -3541,6 +3557,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             }
+             return;
+           }
++          case "turn-into-bot":
++            openBotDialog({ kind: "turn", thread });
++            return;
+           case "rename":
+             startThreadRename(threadRef, thread.title);
+             return;
+@@ -3957,7 +3976,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             )
+           ) : null}
+           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
+-          {showEmptyState ? (
++          {showEmptyState && bots.length === 0 ? (
+             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
+               {projects.length === 0 ? (
+                 <>
+@@ -4204,6 +4223,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                         onDraftContextMenu={handleDraftContextMenu}
+                         onFileDropDraft={handleFileDrop}
+                       />,
++                      <li key="bots" className="list-none">
++                        <SidebarBots
++                          bots={bots}
++                          activeKey={routeRowThreadKey}
++                          revealRow={revealActiveRow}
++                          onThreadContextMenu={handleSearchResultContextMenu}
++                        />
++                      </li>,
+                     ];
+                     for (const item of sidebarListItems) {
+                       if (item.kind === "group") {
+diff --git a/apps/web/src/components/bots/BotDialog.tsx b/apps/web/src/components/bots/BotDialog.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..63adcb6c57ac7d0384ad8dead51e49ccd4668cd0
+--- /dev/null
++++ b/apps/web/src/components/bots/BotDialog.tsx
+@@ -0,0 +1,264 @@
++import { useAtomValue } from "@effect/atom-react";
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
++import { isScratchProject } from "@t3tools/client-runtime/state/projects";
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { useMessages } from "gt-react";
++import { useState } from "react";
++
++import { newThreadId } from "../../lib/utils";
++import { useScratchProject } from "../../hooks/useScratchProject";
++import { useProjects } from "../../state/entities";
++import { useEnvironments } from "../../state/environments";
++import { serverEnvironment } from "../../state/server";
++import { Button } from "../ui/button";
++import {
++  Dialog,
++  DialogDescription,
++  DialogFooter,
++  DialogHeader,
++  DialogPanel,
++  DialogPopup,
++  DialogTitle,
++} from "../ui/dialog";
++import { Input } from "../ui/input";
++import { Label } from "../ui/label";
++import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
++import { Switch } from "../ui/switch";
++import { Textarea } from "../ui/textarea";
++import {
++  BOT_DESIGN_IDS,
++  BOT_DESIGNS,
++  type BotDesign,
++  botDesign,
++  botName,
++  MANAGER_ROLE,
++} from "./bot";
++import { BotFace } from "./BotFace";
++import { useBotActions } from "./useBotActions";
++
++export type BotDialogRequest =
++  | { readonly kind: "new"; readonly project: string | null }
++  | { readonly kind: "turn" | "edit"; readonly thread: EnvironmentThreadShell };
++
++const NO_PROJECT = "none";
++const COPY = {
++  new: {
++    title: "New bot",
++    description: "A long-running thread with a role and its own memory.",
++    submit: "Create bot",
++  },
++  turn: {
++    title: "Turn into bot",
++    description: "This sends the thread a message with its role.",
++    submit: "Turn into bot",
++  },
++  edit: { title: "Edit bot", description: null, submit: "Save" },
++};
++
++export function BotDialog(props: {
++  readonly request: BotDialogRequest;
++  readonly onClose: () => void;
++  readonly onReady: (ref: ScopedThreadRef) => void;
++}) {
++  const { request } = props;
++  const copy = COPY[request.kind];
++  const m = useMessages();
++  const actions = useBotActions();
++  const { environments } = useEnvironments();
++  const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
++  const scratchEnvironment = scratchEnvironmentId(null);
++  const projects = useProjects().filter(
++    (project) =>
++      project.archivedAt == null &&
++      !isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
++  );
++  const [name, setName] = useState(request.kind === "new" ? "" : botName(request.thread.title));
++  // Known before the thread exists, because the colour follows from it.
++  const [threadId] = useState(() => (request.kind === "new" ? newThreadId() : request.thread.id));
++  const [design, setDesign] = useState<BotDesign>(() =>
++    request.kind === "edit"
++      ? botDesign(request.thread.title, request.thread.id)
++      : BOT_DESIGN_IDS[Math.floor(Math.random() * BOT_DESIGN_IDS.length)]!,
++  );
++  const [role, setRole] = useState(MANAGER_ROLE);
++  const [projectKey, setProjectKey] = useState(
++    (request.kind === "new" ? request.project : null) ?? NO_PROJECT,
++  );
++  const [groupThreads, setGroupThreads] = useState(true);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  const project = projects.find((entry) => `${entry.environmentId}:${entry.id}` === projectKey);
++  const environmentId =
++    request.kind === "new"
++      ? (project?.environmentId ?? scratchEnvironment)
++      : request.thread.environmentId;
++  const labelOf = (entry: (typeof projects)[number]) => {
++    const machine = environments.find((env) => env.environmentId === entry.environmentId);
++    return environments.length > 1 && machine ? `${entry.title} (${machine.label})` : entry.title;
++  };
++
++  const draft = { name, design, role };
++  const canSubmit = !busy && name.trim() && role.trim() && environmentId !== null;
++
++  const run = async (groupsAreOff: boolean): Promise<ScopedThreadRef | null> => {
++    if (environmentId === null) throw new Error("Choose a project.");
++    if (groupsAreOff && groupThreads) await actions.enableThreadGroups(environmentId);
++    if (request.kind === "turn") {
++      await actions.turnIntoBot(request.thread, draft);
++      return scopeThreadRef(request.thread.environmentId, request.thread.id);
++    }
++    // A failure to open the folder without a project shows its own message.
++    const home = project ?? (await openScratchProject(environmentId));
++    return home ? actions.create(home, threadId, draft) : null;
++  };
++
++  const submit = async (groupsAreOff: boolean) => {
++    if (!canSubmit) return;
++    setBusy(true);
++    setError(null);
++    try {
++      if (request.kind === "edit") {
++        await actions.edit(request.thread, draft);
++        props.onClose();
++        return;
++      }
++      const ref = await run(groupsAreOff);
++      if (ref) props.onReady(ref);
++    } catch (cause) {
++      setError(thrownErrorMessage(cause, m) ?? "Something went wrong. Try again.");
++    }
++    setBusy(false);
++  };
++
++  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
++  const groupsAreOff =
++    request.kind !== "edit" && config !== null && !config.settings.threadGroupsEnabled;
++  return (
++    <Dialog open onOpenChange={(open) => !open && !busy && props.onClose()}>
++      <DialogPopup className="sm:max-w-xl">
++        <form
++          className="flex min-h-0 flex-col"
++          onSubmit={(event) => {
++            event.preventDefault();
++            void submit(groupsAreOff);
++          }}
++        >
++          <DialogHeader>
++            <DialogTitle>{copy.title}</DialogTitle>
++            {copy.description ? <DialogDescription>{copy.description}</DialogDescription> : null}
++          </DialogHeader>
++          <DialogPanel className="space-y-4">
++            <div className="space-y-1.5">
++              <Label htmlFor="bot-name">Name</Label>
++              <Input
++                id="bot-name"
++                autoFocus
++                autoComplete="off"
++                maxLength={60}
++                value={name}
++                disabled={busy}
++                onChange={(event) => setName(event.currentTarget.value)}
++              />
++            </div>
++            <fieldset className="space-y-1.5" disabled={busy}>
++              <legend className="font-medium text-sm">Look</legend>
++              <div className="grid grid-cols-4 gap-1 sm:grid-cols-8">
++                {BOT_DESIGN_IDS.map((id) => (
++                  <label
++                    key={id}
++                    className="flex cursor-pointer justify-center rounded-lg p-2.5 hover:bg-accent has-checked:bg-accent has-checked:ring-2 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring"
++                    title={BOT_DESIGNS[id].name}
++                  >
++                    <input
++                      type="radio"
++                      name="bot-design"
++                      className="sr-only"
++                      aria-label={BOT_DESIGNS[id].name}
++                      checked={id === design}
++                      onChange={() => setDesign(id)}
++                    />
++                    <BotFace threadId={threadId} design={id} status={null} className="size-10" />
++                  </label>
++                ))}
++              </div>
++            </fieldset>
++            {request.kind === "new" ? (
++              <div className="space-y-1.5">
++                <Label htmlFor="bot-project">Project</Label>
++                <Select
++                  value={project ? projectKey : NO_PROJECT}
++                  disabled={busy}
++                  onValueChange={(value) => setProjectKey(value ?? NO_PROJECT)}
++                >
++                  <SelectTrigger id="bot-project">
++                    <SelectValue>{project ? labelOf(project) : "No project"}</SelectValue>
++                  </SelectTrigger>
++                  <SelectPopup>
++                    {scratchEnvironment ? (
++                      <SelectItem value={NO_PROJECT}>No project</SelectItem>
++                    ) : null}
++                    {projects.map((entry) => (
++                      <SelectItem
++                        key={`${entry.environmentId}:${entry.id}`}
++                        value={`${entry.environmentId}:${entry.id}`}
++                      >
++                        {labelOf(entry)}
++                      </SelectItem>
++                    ))}
++                  </SelectPopup>
++                </Select>
++              </div>
++            ) : null}
++            {request.kind === "edit" ? null : (
++              <div className="space-y-1.5">
++                <Label htmlFor="bot-role">Role</Label>
++                <Textarea
++                  id="bot-role"
++                  rows={10}
++                  value={role}
++                  disabled={busy}
++                  onChange={(event) => setRole(event.currentTarget.value)}
++                />
++              </div>
++            )}
++            {groupsAreOff ? (
++              <div className="flex items-start gap-3">
++                <div className="min-w-0 flex-1 space-y-1">
++                  <Label htmlFor="bot-groups">Turn on thread groups (beta)</Label>
++                  <p className="text-muted-foreground text-xs">
++                    T3 needs this to show the threads a bot starts under the bot. It is a Labs
++                    setting for the whole computer.
++                  </p>
++                </div>
++                <Switch
++                  id="bot-groups"
++                  size="sm"
++                  checked={groupThreads}
++                  disabled={busy}
++                  onCheckedChange={setGroupThreads}
++                />
++              </div>
++            ) : null}
++            {error ? (
++              <p role="alert" className="text-destructive-foreground text-sm wrap-anywhere">
++                {error}
++              </p>
++            ) : null}
++          </DialogPanel>
++          <DialogFooter>
++            <Button type="button" variant="outline" disabled={busy} onClick={props.onClose}>
++              Cancel
++            </Button>
++            <Button type="submit" disabled={!canSubmit}>
++              {copy.submit}
++            </Button>
++          </DialogFooter>
++        </form>
++      </DialogPopup>
++    </Dialog>
++  );
++}
+diff --git a/apps/web/src/components/bots/BotFace.css b/apps/web/src/components/bots/BotFace.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..9bb67190e62fa245202784df2f8531c5147b922f
+--- /dev/null
++++ b/apps/web/src/components/bots/BotFace.css
+@@ -0,0 +1,238 @@
++.t3mods-bot-all,
++.t3mods-bot-eyes,
++.t3mods-bot-badge,
++.t3mods-bot-z {
++  transform-box: fill-box;
++  transform-origin: 50% 50%;
++}
++
++.t3mods-bot-all {
++  transform-origin: 50% 100%;
++}
++
++.t3mods-bot [data-layer] {
++  opacity: 0;
++}
++
++.t3mods-bot[data-state="idle"] [data-layer="idle"],
++.t3mods-bot[data-state="asks"] [data-layer="asks"],
++.t3mods-bot[data-state="failed"] [data-layer="failed"],
++.t3mods-bot[data-state="working"] [data-layer="working"],
++.t3mods-bot[data-state="waiting"] [data-layer="waiting"],
++.t3mods-bot[data-state="done"] [data-layer="done"] {
++  opacity: 1;
++}
++
++.t3mods-bot-laptop {
++  opacity: 0;
++  transform: translateY(16px);
++}
++
++.t3mods-bot[data-state="working"] .t3mods-bot-laptop {
++  opacity: 1;
++  transform: none;
++}
++
++/* Makes room for the laptop. */
++.t3mods-bot[data-state="working"] .t3mods-bot-face {
++  transform: translateY(-5px);
++}
++
++.t3mods-bot [data-layer="working"] .t3mods-bot-eyes {
++  transform: translateY(var(--t3mods-bot-look-down));
++}
++
++/* Without motion the three would lie on top of each other. */
++.t3mods-bot-z:not(:first-child) {
++  opacity: 0;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  .t3mods-bot [data-layer] {
++    transition: opacity 0.16s ease;
++  }
++
++  .t3mods-bot-face {
++    transition: transform 0.38s cubic-bezier(0.3, 1.35, 0.5, 1);
++  }
++
++  .t3mods-bot-laptop {
++    transition:
++      transform 0.38s cubic-bezier(0.3, 1.25, 0.5, 1),
++      opacity 0.18s ease;
++  }
++
++  .t3mods-bot[data-state="idle"] [data-layer="idle"] .t3mods-bot-eyes {
++    animation: t3mods-bot-blink 5s ease-in-out infinite;
++  }
++
++  .t3mods-bot[data-state="working"] .t3mods-bot-all {
++    animation: t3mods-bot-nod 1.6s ease-in-out 0.38s infinite;
++  }
++
++  .t3mods-bot[data-state="working"] [data-layer="working"] .t3mods-bot-eyes {
++    animation: t3mods-bot-blink-down 4.5s ease-in-out infinite;
++  }
++
++  .t3mods-bot[data-state="working"] .t3mods-bot-hand {
++    animation: t3mods-bot-type 0.3s ease-in-out 0.3s infinite;
++  }
++
++  .t3mods-bot[data-state="working"] .t3mods-bot-hand:last-child {
++    animation-delay: 0.45s;
++  }
++
++  .t3mods-bot[data-state="asks"] .t3mods-bot-all {
++    animation: t3mods-bot-tilt 2.6s ease-in-out infinite;
++  }
++
++  .t3mods-bot[data-state="asks"] .t3mods-bot-badge {
++    animation: t3mods-bot-pop 2.6s ease-in-out infinite;
++  }
++
++  .t3mods-bot[data-state="done"] .t3mods-bot-all {
++    animation: t3mods-bot-hop 2.8s ease-in-out 0.3s infinite;
++  }
++
++  .t3mods-bot[data-state="failed"] .t3mods-bot-all {
++    animation: t3mods-bot-shake 3.2s ease-in-out infinite;
++  }
++
++  .t3mods-bot[data-state="waiting"] .t3mods-bot-all {
++    animation: t3mods-bot-breathe 3.4s ease-in-out infinite;
++  }
++
++  .t3mods-bot[data-state="waiting"] .t3mods-bot-z {
++    animation: t3mods-bot-drift 3.9s ease-out infinite both;
++  }
++
++  .t3mods-bot[data-state="waiting"] .t3mods-bot-z:nth-child(2) {
++    animation-delay: -1.3s;
++  }
++
++  .t3mods-bot[data-state="waiting"] .t3mods-bot-z:nth-child(3) {
++    animation-delay: -2.6s;
++  }
++}
++
++@keyframes t3mods-bot-blink {
++  0%,
++  91%,
++  97%,
++  100% {
++    transform: none;
++  }
++  94% {
++    transform: scaleY(0.1);
++  }
++}
++
++@keyframes t3mods-bot-blink-down {
++  0%,
++  91%,
++  97%,
++  100% {
++    transform: translateY(var(--t3mods-bot-look-down));
++  }
++  94% {
++    transform: translateY(var(--t3mods-bot-look-down)) scaleY(0.12);
++  }
++}
++
++@keyframes t3mods-bot-nod {
++  50% {
++    transform: translateY(1.8px) scaleY(0.975);
++  }
++}
++
++@keyframes t3mods-bot-type {
++  50% {
++    transform: translateY(-3px);
++  }
++}
++
++@keyframes t3mods-bot-tilt {
++  0%,
++  45%,
++  100% {
++    transform: none;
++  }
++  12%,
++  30% {
++    transform: rotate(-7deg) translateY(-1px);
++  }
++}
++
++@keyframes t3mods-bot-pop {
++  0%,
++  45%,
++  100% {
++    transform: none;
++  }
++  10% {
++    transform: scale(1.28);
++  }
++  20%,
++  30% {
++    transform: scale(1.1);
++  }
++}
++
++@keyframes t3mods-bot-hop {
++  0%,
++  42%,
++  100% {
++    transform: none;
++  }
++  6% {
++    transform: scale(1.07, 0.9);
++  }
++  16% {
++    transform: translateY(-8px) scale(0.96, 1.05);
++  }
++  26% {
++    transform: scale(1.05, 0.94);
++  }
++  34% {
++    transform: translateY(-2px);
++  }
++}
++
++@keyframes t3mods-bot-shake {
++  0%,
++  26%,
++  100% {
++    transform: none;
++  }
++  5%,
++  15% {
++    transform: translateX(-2.5px) rotate(-2deg);
++  }
++  10%,
++  20% {
++    transform: translateX(2.5px) rotate(2deg);
++  }
++}
++
++@keyframes t3mods-bot-breathe {
++  50% {
++    transform: scale(1.03, 0.95);
++  }
++}
++
++@keyframes t3mods-bot-drift {
++  0% {
++    opacity: 0;
++    transform: translate(-5px, 6px) scale(0.35);
++  }
++  20% {
++    opacity: 1;
++  }
++  70% {
++    opacity: 0.9;
++  }
++  100% {
++    opacity: 0;
++    transform: translate(7px, -20px) scale(1.15);
++  }
++}
+diff --git a/apps/web/src/components/bots/BotFace.tsx b/apps/web/src/components/bots/BotFace.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ad5bbbde8d0936d7be261d878768dff1c5dd144
+--- /dev/null
++++ b/apps/web/src/components/bots/BotFace.tsx
+@@ -0,0 +1,396 @@
++import { type CSSProperties, type ReactNode, useId } from "react";
++
++import { cn } from "../../lib/utils";
++import { type BotDesign, type BotStatus, botHash } from "./bot";
++import "./BotFace.css";
++
++type FaceState = "idle" | "asks" | "failed" | "working" | "waiting" | "done";
++
++const STATE_BY_STATUS: Record<BotStatus["kind"], FaceState> = {
++  approval: "asks",
++  question: "asks",
++  action: "asks",
++  failed: "failed",
++  working: "working",
++  waiting: "waiting",
++  done: "done",
++};
++
++const COLORS = [
++  { light: "#ff9c8f", base: "#ee6459", accent: "#ffd166" },
++  { light: "#ffcf70", base: "#f09a26", accent: "#ef5b5b" },
++  { light: "#8fe0a4", base: "#3fae66", accent: "#ffd166" },
++  { light: "#7fe3da", base: "#1fa8a2", accent: "#ff9f6b" },
++  { light: "#9accff", base: "#3f8eee", accent: "#ffd166" },
++  { light: "#c4b2ff", base: "#7f5dec", accent: "#5eead4" },
++  { light: "#ffb3d6", base: "#e55fa6", accent: "#7dd3fc" },
++  { light: "#c3cbd8", base: "#7d899c", accent: "#4ade80" },
++];
++
++interface Paint {
++  readonly fill: string;
++  readonly base: string;
++  readonly accent: string;
++}
++
++interface Shape {
++  /** The height of the eyes. */
++  readonly eyeY: number;
++  readonly hasOneEye?: boolean;
++  /** The eyes sit on the body, not on a screen, so they are dark and come with a mouth. */
++  readonly isOpen?: boolean;
++  readonly body: (paint: Paint) => ReactNode;
++  /** Drawn over the eyes. */
++  readonly front?: (paint: Paint) => ReactNode;
++}
++
++const SCREEN = "#171a26";
++
++function Screen(props: { x: number; y: number; width: number; height: number; radius: number }) {
++  const { x, y, width, height, radius } = props;
++  return (
++    <>
++      <rect x={x} y={y} width={width} height={height} rx={radius} fill={SCREEN} />
++      <path
++        d={`M${x + radius} ${y + 2.2}h${width - 2 * radius}`}
++        stroke="#fff"
++        strokeOpacity={0.13}
++        strokeWidth={2}
++        strokeLinecap="round"
++      />
++    </>
++  );
++}
++
++/** Draws the left half and its mirror image. */
++function Both({ children }: { readonly children: ReactNode }) {
++  return (
++    <>
++      {children}
++      <g transform="matrix(-1 0 0 1 64 0)">{children}</g>
++    </>
++  );
++}
++
++/** Half of Orb's ring: `sweep` picks the half behind the planet or the one in front. */
++function Ring(props: { readonly sweep: 0 | 1; readonly color: string; readonly opacity?: number }) {
++  return (
++    <path
++      d={`M1.5 32A30.5 12.5 0 0 ${props.sweep} 62.5 32`}
++      transform="rotate(-20 32 32)"
++      fill="none"
++      stroke={props.color}
++      strokeWidth={4}
++      opacity={props.opacity}
++    />
++  );
++}
++
++const SHAPES: Record<BotDesign, Shape> = {
++  bolt: {
++    eyeY: 35,
++    body: ({ fill, base, accent }) => (
++      <>
++        <path d="M32 16V9" stroke={base} strokeWidth={3.5} />
++        <circle cx={32} cy={7} r={4.5} fill={accent} />
++        <Both>
++          <rect x={3} y={28} width={9} height={15} rx={4.5} fill={base} />
++        </Both>
++        <rect x={8} y={14} width={48} height={43} rx={16} fill={fill} />
++        <Screen x={14} y={23} width={36} height={24} radius={12} />
++      </>
++    ),
++  },
++  miso: {
++    eyeY: 38,
++    body: ({ fill, base, accent }) => (
++      <>
++        <Both>
++          <path d="M9 34V11.5c0-3.6 3.6-5 6-2.6L29 22Z" fill={base} />
++          <path
++            d="M13.5 24v-8l8 8Z"
++            fill={accent}
++            stroke={accent}
++            strokeWidth={2}
++            strokeLinejoin="round"
++          />
++        </Both>
++        <rect x={7} y={17} width={50} height={41} rx={20} fill={fill} />
++        <Screen x={13} y={26} width={38} height={24} radius={12} />
++      </>
++    ),
++  },
++  boo: {
++    eyeY: 32,
++    isOpen: true,
++    body: ({ fill }) => (
++      <path
++        d="M9 54V30a23 23 0 0 1 46 0V54Q55 60 50 57.5L45 54.5Q42.5 53 40 55L35 58.5Q32 60.5 29 58.5L24 55Q21.5 53 19 54.5L14 57.5Q9 60 9 54Z"
++        fill={fill}
++      />
++    ),
++  },
++  telly: {
++    eyeY: 36,
++    body: ({ fill, base, accent }) => (
++      <>
++        <Both>
++          <path d="M31 18 21 7" stroke={base} strokeWidth={3.5} strokeLinecap="round" />
++          <rect x={15} y={53} width={9} height={7} rx={3} fill={base} />
++          <circle cx={20.5} cy={6.5} r={3.6} fill={accent} />
++        </Both>
++        <rect x={5} y={16} width={54} height={41} rx={11} fill={fill} />
++        <Screen x={11} y={22} width={42} height={28} radius={8} />
++      </>
++    ),
++  },
++  orb: {
++    eyeY: 32,
++    hasOneEye: true,
++    body: ({ fill, accent }) => (
++      <>
++        <Ring sweep={1} color={accent} opacity={0.6} />
++        <circle cx={32} cy={32} r={23} fill={fill} />
++        <circle cx={32} cy={32} r={14.5} fill={SCREEN} />
++      </>
++    ),
++    front: ({ accent }) => <Ring sweep={0} color={accent} />,
++  },
++  tune: {
++    eyeY: 35,
++    body: ({ fill, base, accent }) => (
++      <>
++        <rect x={11} y={13} width={42} height={45} rx={19} fill={fill} />
++        <Screen x={16} y={24} width={32} height={23} radius={11.5} />
++        <path
++          d="M8 34v-3a24 24 0 0 1 48 0v3"
++          fill="none"
++          stroke={base}
++          strokeWidth={5}
++          strokeLinecap="round"
++        />
++        <Both>
++          <rect x={2} y={28} width={12} height={19} rx={6} fill={accent} />
++        </Both>
++      </>
++    ),
++  },
++  sprout: {
++    eyeY: 39,
++    body: ({ fill }) => (
++      <>
++        <path d="M32 22v-9" stroke="#2f9e54" strokeWidth={3.5} strokeLinecap="round" />
++        <path d="M32 14C31 5 23 2 14.5 4 16 12 23 16 32 14Z" fill="#5fd07f" />
++        <path d="M32 14C33 7 40 4 48 6.5 46 13 40 16.5 32 14Z" fill="#3fb865" />
++        <rect x={8} y={19} width={48} height={39} rx={19} fill={fill} />
++        <Screen x={14} y={28} width={36} height={22} radius={11} />
++      </>
++    ),
++  },
++  nimbo: {
++    eyeY: 38,
++    isOpen: true,
++    body: ({ fill }) => (
++      <path
++        d="M18 57A13.5 13.5 0 0 1 12.5 31.2 20 20 0 0 1 50.5 30 14 14 0 0 1 46 57Z"
++        fill={fill}
++      />
++    ),
++  },
++};
++
++const EYE_COLORS: Record<FaceState, string> = {
++  idle: "#8feaff",
++  asks: "#ffd75e",
++  failed: "#ff8585",
++  working: "#8feaff",
++  waiting: "#9db0d6",
++  done: "#86f2a8",
++};
++const STATES = Object.keys(EYE_COLORS) as FaceState[];
++const OPEN_EYE_COLOR = "#23263a";
++
++/** One eye around 0,0. */
++function Eye(props: {
++  readonly state: FaceState;
++  readonly color: string;
++  readonly isRound: boolean;
++}) {
++  const { state, color } = props;
++  const line = (d: string) => (
++    <path
++      d={d}
++      fill="none"
++      stroke={color}
++      strokeWidth={3.8}
++      strokeLinecap="round"
++      strokeLinejoin="round"
++    />
++  );
++  switch (state) {
++    case "idle":
++    case "asks": {
++      const height = state === "asks" ? 6.2 : 5.2;
++      return (
++        <>
++          <ellipse rx={props.isRound ? height : height - 1.5} ry={height} fill={color} />
++          <circle cx={-1.2} cy={-height * 0.4} r={1.4} fill="#fff" />
++        </>
++      );
++    }
++    case "working":
++      return (
++        <>
++          <ellipse cy={1} rx={3.9} ry={3.7} fill={color} />
++          <path
++            d="M-4.8-2.2h9.6"
++            stroke={color}
++            strokeOpacity={0.45}
++            strokeWidth={1.8}
++            strokeLinecap="round"
++          />
++        </>
++      );
++    case "done":
++      return line("M-4 2Q0-5 4 2");
++    case "failed":
++      return line("M-3-3 3 3M3-3-3 3");
++    case "waiting":
++      return line("M-4 0Q0 3.5 4 0");
++  }
++}
++
++function Mouth({ state, y }: { readonly state: FaceState; readonly y: number }) {
++  if (state === "done") {
++    return <path d={`M28 ${y + 6}Q32 ${y + 12} 36 ${y + 6}Z`} fill={OPEN_EYE_COLOR} />;
++  }
++  if (state === "asks") {
++    return <ellipse cx={32} cy={y + 9} rx={2.3} ry={2.8} fill={OPEN_EYE_COLOR} />;
++  }
++  return (
++    <path
++      d={
++        state === "failed"
++          ? `M28.5 ${y + 10}Q32 ${y + 6.5} 35.5 ${y + 10}`
++          : `M29 ${y + 7.5}Q32 ${y + 10.5} 35 ${y + 7.5}`
++      }
++      fill="none"
++      stroke={OPEN_EYE_COLOR}
++      strokeWidth={2.8}
++      strokeLinecap="round"
++    />
++  );
++}
++
++function Laptop({ color }: { readonly color: string }) {
++  return (
++    <g className="t3mods-bot-laptop">
++      <g stroke="#fff" strokeWidth={1.5} fill={color}>
++        <circle className="t3mods-bot-hand" cx={14.5} cy={54} r={4.6} />
++        <circle className="t3mods-bot-hand" cx={49.5} cy={54} r={4.6} />
++      </g>
++      <rect x={15} y={39} width={34} height={23.5} rx={3} fill="#b9c2d3" />
++      <path d="M18.5 40.4h27" stroke="#dfe5ef" strokeWidth={1.4} strokeLinecap="round" />
++      <path d="M10 62h44l-1.5 2.6q-.5.9-1.5.9h-38q-1 0-1.5-.9Z" fill="#8b96ab" />
++      <circle cx={32} cy={50.5} r={2.5} fill="#7f8aa0" />
++    </g>
++  );
++}
++
++/**
++ * A bot's face. Its expression shows `status`. Every expression is always in the drawing, so that
++ * the stylesheet can fade from one to the next.
++ */
++export function BotFace(props: {
++  readonly threadId: string;
++  readonly design: BotDesign;
++  readonly status: BotStatus["kind"] | null;
++  readonly className?: string;
++}) {
++  const gradientId = `bot-${useId().replace(/\W/g, "")}`;
++  const shape = SHAPES[props.design];
++  const { light, base, accent } = COLORS[botHash(props.threadId) % COLORS.length]!;
++  const paint: Paint = { fill: `url(#${gradientId})`, base, accent };
++  const state = props.status === null ? "idle" : STATE_BY_STATUS[props.status];
++  return (
++    <svg
++      aria-hidden
++      viewBox="0 0 64 64"
++      data-state={state}
++      className={cn("t3mods-bot overflow-visible", props.className)}
++      // Looking down must not take low eyes behind the laptop.
++      style={{ "--t3mods-bot-look-down": `${Math.min(3, 38 - shape.eyeY)}px` } as CSSProperties}
++    >
++      <linearGradient id={gradientId} x1={0.2} y1={0} x2={0.5} y2={1}>
++        <stop stopColor={light} />
++        <stop offset={0.75} stopColor={base} />
++      </linearGradient>
++      <g className="t3mods-bot-all">
++        <g className="t3mods-bot-face">
++          {shape.body(paint)}
++          {STATES.map((candidate) => (
++            <g key={candidate} data-layer={candidate}>
++              <g className="t3mods-bot-eyes">
++                {(shape.hasOneEye ? [32] : [23.5, 40.5]).map((x) => (
++                  <g
++                    key={x}
++                    transform={`translate(${x} ${shape.eyeY}) scale(${shape.hasOneEye ? 1.7 : 1})`}
++                  >
++                    <Eye
++                      state={candidate}
++                      color={shape.isOpen ? OPEN_EYE_COLOR : EYE_COLORS[candidate]}
++                      isRound={shape.hasOneEye === true}
++                    />
++                  </g>
++                ))}
++              </g>
++              {shape.isOpen ? <Mouth state={candidate} y={shape.eyeY} /> : null}
++            </g>
++          ))}
++          {shape.isOpen
++            ? [16.5, 47.5].map((x) => (
++                <ellipse
++                  key={x}
++                  cx={x}
++                  cy={shape.eyeY + 8}
++                  rx={3.6}
++                  ry={2.3}
++                  fill="#ff5c7a"
++                  opacity={0.45}
++                />
++              ))
++            : null}
++          {shape.front?.(paint)}
++        </g>
++        <Laptop color={base} />
++      </g>
++      <g data-layer="asks">
++        <g className="t3mods-bot-badge">
++          <circle cx={55} cy={11} r={9.5} fill="#f59e0b" />
++          <path
++            d="M52 8.8a3.1 3.1 0 1 1 4.5 2.7q-1.4.7-1.4 1.8"
++            fill="none"
++            stroke="#fff"
++            strokeWidth={2.4}
++            strokeLinecap="round"
++          />
++          <circle cx={55.1} cy={16.3} r={1.5} fill="#fff" />
++        </g>
++      </g>
++      <g data-layer="waiting">
++        {[0, 1, 2].map((index) => (
++          <path
++            key={index}
++            className="t3mods-bot-z"
++            d="M52 18h7l-7 8h7"
++            fill="none"
++            stroke="#8fa3cc"
++            strokeWidth={3}
++            strokeLinecap="round"
++            strokeLinejoin="round"
++          />
++        ))}
++      </g>
++    </svg>
++  );
++}
+diff --git a/apps/web/src/components/bots/SidebarBots.tsx b/apps/web/src/components/bots/SidebarBots.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..697d0b82df2e118033e536e9db77f5784ad472bd
+--- /dev/null
++++ b/apps/web/src/components/bots/SidebarBots.tsx
+@@ -0,0 +1,478 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
++import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import type { ContextMenuSource } from "@t3tools/contracts/ipc";
++import { useNavigate } from "@tanstack/react-router";
++import * as Schema from "effect/Schema";
++import { useMessages } from "gt-react";
++import {
++  CalendarClockIcon,
++  EllipsisIcon,
++  MessageSquareIcon,
++  NotebookTextIcon,
++  PencilIcon,
++  PlusIcon,
++  Settings2Icon,
++} from "lucide-react";
++import { type MouseEvent, type ReactNode, lazy, Suspense, useState } from "react";
++import { create } from "zustand";
++
++import { useComposerDraftStore } from "../../composerDraftStore";
++import { useLocalStorage } from "../../hooks/useLocalStorage";
++import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
++import { cn } from "../../lib/utils";
++import { useRightPanelStore } from "../../rightPanelStore";
++import { readThreadShell } from "../../state/entities";
++import { useEnvironmentQuery } from "../../state/query";
++import { serverEnvironment } from "../../state/server";
++import { buildThreadRouteParams } from "../../threadRoutes";
++import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
++import { Button } from "../ui/button";
++import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
++import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
++import {
++  Menu,
++  MenuItem,
++  MenuItemDetail,
++  MenuItemLabel,
++  MenuPopup,
++  MenuSeparator,
++  MenuTrigger,
++} from "../ui/menu";
++import { useSidebarMobile } from "../ui/sidebar";
++import { stackedThreadToast, toastManager } from "../ui/toast";
++import { type Bot, type BotStatus, collectBots, combineStatuses } from "./bot";
++import type { BotDialogRequest } from "./BotDialog";
++import { BotFace } from "./BotFace";
++import { readBotMemoryPath, useBotActions } from "./useBotActions";
++
++const BotDialog = lazy(() =>
++  import("./BotDialog").then((module) => ({ default: module.BotDialog })),
++);
++
++const useBotDialog = create<{ readonly request: BotDialogRequest | null }>(() => ({
++  request: null,
++}));
++export const openBotDialog = (request: BotDialogRequest) => useBotDialog.setState({ request });
++const closeBotDialog = () => useBotDialog.setState({ request: null });
++
++const SHOWN_THREADS = 4;
++const STATUS_CLASS: Record<BotStatus["kind"], { readonly dot: string; readonly text: string }> = {
++  approval: { dot: "bg-warning", text: "text-warning-foreground" },
++  question: { dot: "bg-warning", text: "text-warning-foreground" },
++  action: { dot: "bg-warning", text: "text-warning-foreground" },
++  failed: { dot: "bg-destructive", text: "text-destructive-foreground" },
++  done: { dot: "bg-success", text: "text-success-foreground" },
++  working: { dot: "bg-info", text: "text-info-foreground" },
++  waiting: { dot: "bg-muted-foreground", text: "text-sidebar-muted-foreground" },
++};
++
++const keyOf = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) =>
++  `${thread.environmentId}:${thread.id}`;
++
++/** Bots and their threads have their own section, so the thread list leaves them out. */
++export function useWithoutBots(
++  threads: ReadonlyArray<EnvironmentThreadShell>,
++): ReadonlyArray<EnvironmentThreadShell> {
++  return collectBots(threads).others;
++}
++
++/** The bots that the sidebar's computer and project filters leave. */
++export function useBots(input: {
++  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
++  readonly delegatedUnderParent: ReadonlySet<string>;
++  readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
++  readonly scopedProjectKeys: ReadonlySet<string> | null;
++}): ReadonlyArray<Bot> {
++  const { delegatedUnderParent, excludedEnvironmentIds, scopedProjectKeys } = input;
++  return collectBots(
++    filterVisibleThreadListThreads(input.threads, { delegatedUnderParent }),
++    (thread) =>
++      !excludedEnvironmentIds.has(thread.environmentId) &&
++      (scopedProjectKeys === null ||
++        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
++  ).bots;
++}
++
++type ThreadContextMenu = (
++  threadRef: ScopedThreadRef,
++  position: { x: number; y: number },
++  source: ContextMenuSource,
++) => void;
++
++/** Tells the sidebar that the open thread's row is there, and scrolls to it. */
++type RevealRow = (row: HTMLElement | null, threadKey: string) => (() => void) | undefined;
++
++function useOpenThread() {
++  const navigate = useNavigate();
++  const { isMobile, setOpenMobile } = useSidebarMobile();
++  return (ref: ScopedThreadRef) => {
++    if (isMobile) setOpenMobile(false);
++    return navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
++  };
++}
++
++export function SidebarBots(props: {
++  readonly bots: ReadonlyArray<Bot>;
++  readonly activeKey: string | null;
++  readonly revealRow: RevealRow;
++  readonly onThreadContextMenu: ThreadContextMenu;
++}) {
++  const { bots, activeKey } = props;
++  const [expanded, setExpanded] = useLocalStorage("t3mods:bots:expanded", true, Schema.Boolean);
++  const request = useBotDialog((state) => state.request);
++  const openThread = useOpenThread();
++  const target = useThreadRouteTarget();
++  const activeRef = target?.kind === "server" ? target.threadRef : null;
++  // Like a folded group, a folded section keeps only the open thread, and marks what it hides.
++  const isShown = (bot: Bot) =>
++    expanded || [bot, ...bot.threads].some(({ thread }) => keyOf(thread) === activeKey);
++  const foldedStatus = expanded
++    ? null
++    : combineStatuses(bots.flatMap(({ status }) => (status ? [status] : [])));
++
++  const newBot = () => {
++    const active =
++      target?.kind === "draft"
++        ? useComposerDraftStore.getState().getDraftSession(target.draftId)
++        : activeRef && readThreadShell(activeRef);
++    openBotDialog({
++      kind: "new",
++      project: active ? `${active.environmentId}:${active.projectId}` : null,
++    });
++  };
++
++  return (
++    <section aria-label="Bots" className="mb-2">
++      <div className="flex items-center gap-1">
++        <div className="min-w-0 flex-1">
++          <CollapsibleSectionHeader
++            {...(bots.length > 0
++              ? { expanded, onClick: () => setExpanded((value) => !value) }
++              : {})}
++          >
++            Bots
++            {foldedStatus ? (
++              <span
++                role="img"
++                aria-label={foldedStatus.label}
++                title={foldedStatus.label}
++                className={cn(
++                  "ml-2 inline-block size-1.5 rounded-full align-middle",
++                  STATUS_CLASS[foldedStatus.kind].dot,
++                )}
++              />
++            ) : null}
++          </CollapsibleSectionHeader>
++        </div>
++        <Button
++          size="icon-xs"
++          variant="ghost-muted"
++          aria-label="New bot"
++          title="New bot"
++          onClick={newBot}
++        >
++          <PlusIcon />
++        </Button>
++      </div>
++      {bots.length > 0 ? (
++        <ul>
++          {bots.map((bot) => (
++            <CollapsibleRow key={keyOf(bot.thread)} open={isShown(bot)}>
++              <BotItem
++                bot={bot}
++                expanded={expanded}
++                activeKey={activeKey}
++                revealRow={props.revealRow}
++                onThreadContextMenu={props.onThreadContextMenu}
++              />
++            </CollapsibleRow>
++          ))}
++        </ul>
++      ) : null}
++      {request ? (
++        <Suspense fallback={null}>
++          <BotDialog
++            key={request.kind === "new" ? "new" : `${request.kind}:${keyOf(request.thread)}`}
++            request={request}
++            onClose={closeBotDialog}
++            onReady={(ref) => {
++              closeBotDialog();
++              void openThread(ref);
++            }}
++          />
++        </Suspense>
++      ) : null}
++    </section>
++  );
++}
++
++function CollapsibleRow(props: { readonly open: boolean; readonly children: ReactNode }) {
++  return (
++    <Collapsible open={props.open} render={<li />}>
++      <CollapsiblePanel>{props.children}</CollapsiblePanel>
++    </Collapsible>
++  );
++}
++
++function rowClass(isActive: boolean) {
++  return cn(
++    "rounded-md",
++    isActive ? "bg-sidebar-row-active text-sidebar-foreground" : "hover:bg-sidebar-row-hover",
++  );
++}
++
++const ROW_BUTTON_CLASS =
++  "flex min-w-0 flex-1 cursor-pointer items-center rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset";
++
++function BotItem(props: {
++  readonly bot: Bot;
++  readonly expanded: boolean;
++  readonly activeKey: string | null;
++  readonly revealRow: RevealRow;
++  readonly onThreadContextMenu: ThreadContextMenu;
++}) {
++  const { bot, expanded, activeKey } = props;
++  const { thread, status } = bot;
++  const openThread = useOpenThread();
++  const [menuOpen, setMenuOpen] = useState(false);
++  const [showAll, setShowAll] = useState(false);
++  const isActive = keyOf(thread) === activeKey;
++  const isShown = (entry: Bot["threads"][number], index: number) =>
++    (expanded && (showAll || index < SHOWN_THREADS)) || keyOf(entry.thread) === activeKey;
++  const hiddenCount = bot.threads.filter((entry, index) => !isShown(entry, index)).length;
++
++  return (
++    <div className="pb-px">
++      <div
++        ref={isActive ? (row) => props.revealRow(row, activeKey) : undefined}
++        className={cn("group/bot relative flex items-center", rowClass(isActive))}
++        onContextMenu={(event) => {
++          event.preventDefault();
++          setMenuOpen(true);
++        }}
++      >
++        <button
++          type="button"
++          aria-current={isActive ? "page" : undefined}
++          className={cn(ROW_BUTTON_CLASS, "gap-2.5 px-2 py-1.5")}
++          onClick={() => void openThread(scopeThreadRef(thread.environmentId, thread.id))}
++        >
++          <BotFace
++            threadId={thread.id}
++            design={bot.design}
++            status={status?.kind ?? null}
++            className="size-8 shrink-0"
++          />
++          <span className="min-w-0 flex-1">
++            <span className="block truncate font-medium text-sm" dir="auto">
++              {bot.name}
++            </span>
++            <span
++              className={cn(
++                "block truncate text-xs",
++                status ? STATUS_CLASS[status.kind].text : "text-sidebar-muted-foreground",
++              )}
++            >
++              {status ? status.label : <NextRun thread={thread} />}
++            </span>
++          </span>
++        </button>
++        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
++          <MenuTrigger
++            render={
++              <Button
++                size="icon-xs"
++                variant="ghost-muted"
++                aria-label={`${bot.name} options`}
++                className="mr-1 opacity-0 focus-visible:opacity-100 group-hover/bot:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
++              />
++            }
++          >
++            <EllipsisIcon />
++          </MenuTrigger>
++          <MenuPopup align="start" className="w-60">
++            <BotMenuItems bot={bot} onThreadContextMenu={props.onThreadContextMenu} />
++          </MenuPopup>
++        </Menu>
++      </div>
++      {bot.threads.length > 0 ? (
++        <ul
++          aria-label={`${bot.name}'s threads`}
++          className="ml-6 border-sidebar-border/50 border-l pl-2"
++        >
++          {bot.threads.map((entry, index) => {
++            const ref = scopeThreadRef(entry.thread.environmentId, entry.thread.id);
++            const isOpen = keyOf(entry.thread) === activeKey;
++            return (
++              <CollapsibleRow key={keyOf(entry.thread)} open={isShown(entry, index)}>
++                <div
++                  ref={isOpen ? (row) => props.revealRow(row, activeKey) : undefined}
++                  className={rowClass(isOpen)}
++                >
++                  <button
++                    type="button"
++                    aria-current={isOpen ? "page" : undefined}
++                    className={cn(ROW_BUTTON_CLASS, "w-full gap-2 px-2 py-1 text-xs")}
++                    onClick={() => void openThread(ref)}
++                    onContextMenu={(event) => {
++                      event.preventDefault();
++                      props.onThreadContextMenu(
++                        ref,
++                        { x: event.clientX, y: event.clientY },
++                        "mouse",
++                      );
++                    }}
++                  >
++                    <span
++                      aria-hidden
++                      className={cn(
++                        "size-1.5 shrink-0 rounded-full",
++                        entry.status
++                          ? STATUS_CLASS[entry.status.kind].dot
++                          : "bg-sidebar-foreground/20",
++                      )}
++                    />
++                    <span className="min-w-0 flex-1 truncate" dir="auto">
++                      {entry.thread.title}
++                    </span>
++                    {entry.status ? (
++                      <span className={cn("shrink-0", STATUS_CLASS[entry.status.kind].text)}>
++                        {entry.status.label}
++                      </span>
++                    ) : null}
++                  </button>
++                </div>
++              </CollapsibleRow>
++            );
++          })}
++          {expanded && (hiddenCount > 0 || showAll) ? (
++            <li>
++              <button
++                type="button"
++                aria-expanded={showAll}
++                className={cn(
++                  ROW_BUTTON_CLASS,
++                  "px-2 py-1 text-sidebar-muted-foreground text-xs hover:text-sidebar-foreground",
++                )}
++                onClick={() => setShowAll((value) => !value)}
++              >
++                {showAll ? "Show less" : `Show ${hiddenCount} more`}
++              </button>
++            </li>
++          ) : null}
++        </ul>
++      ) : null}
++    </div>
++  );
++}
++
++function useBotSchedules(thread: EnvironmentThreadShell) {
++  const m = useMessages();
++  const tasks = useEnvironmentQuery(
++    serverEnvironment.scheduledTasksLive({ environmentId: thread.environmentId, input: {} }),
++    m,
++  );
++  return (tasks.data?.tasks ?? []).filter(
++    (task) => task.threadId === thread.id || task.createdFrom?.threadId === thread.id,
++  );
++}
++
++function NextRun({ thread }: { readonly thread: EnvironmentThreadShell }): ReactNode {
++  const next = useBotSchedules(thread)
++    .flatMap((task) => (task.enabled && task.nextRunAt ? [task.nextRunAt] : []))
++    .toSorted()[0];
++  return next ? (
++    <>
++      Next run <ScheduledRelativeLabel value={next} />
++    </>
++  ) : (
++    "Ready"
++  );
++}
++
++function BotMenuItems(props: {
++  readonly bot: Bot;
++  readonly onThreadContextMenu: ThreadContextMenu;
++}) {
++  const { thread, name } = props.bot;
++  const m = useMessages();
++  const navigate = useNavigate();
++  const openThread = useOpenThread();
++  const { turnIntoThread } = useBotActions();
++  const schedules = useBotSchedules(thread);
++  const ref = scopeThreadRef(thread.environmentId, thread.id);
++
++  const openMemory = async () => {
++    const path = await readBotMemoryPath(thread);
++    if (path === null) {
++      toastManager.add({
++        type: "info",
++        title: `${name} has no memory yet`,
++        description: "The bot writes it when it first runs.",
++      });
++      return;
++    }
++    await openThread(ref);
++    useRightPanelStore.getState().openFile(ref, path);
++  };
++  const turnBack = async () => {
++    try {
++      await turnIntoThread(thread);
++    } catch (cause) {
++      toastManager.add(
++        stackedThreadToast({
++          type: "error",
++          title: "Could not turn the bot into a thread",
++          description: thrownErrorMessage(cause, m) ?? "An error occurred.",
++        }),
++      );
++    }
++  };
++
++  return (
++    <>
++      <MenuItem onClick={() => void openMemory()}>
++        <NotebookTextIcon />
++        Open memory
++      </MenuItem>
++      <MenuItem onClick={() => openBotDialog({ kind: "edit", thread })}>
++        <PencilIcon />
++        Edit name and look
++      </MenuItem>
++      {schedules.map((task) => (
++        <MenuItem
++          key={task.id}
++          onClick={() =>
++            void navigate({
++              to: "/settings/scheduled-tasks",
++              search: { environmentId: thread.environmentId, taskId: task.id },
++            })
++          }
++        >
++          <CalendarClockIcon />
++          <MenuItemLabel>{task.title}</MenuItemLabel>
++          <MenuItemDetail>
++            {task.enabled ? <ScheduledRelativeLabel value={task.nextRunAt} /> : "Paused"}
++          </MenuItemDetail>
++        </MenuItem>
++      ))}
++      <MenuSeparator />
++      <MenuItem onClick={() => void turnBack()}>
++        <MessageSquareIcon />
++        Turn back into thread
++      </MenuItem>
++      <MenuItem
++        onClick={(event: MouseEvent) =>
++          props.onThreadContextMenu(ref, { x: event.clientX, y: event.clientY }, "mouse")
++        }
++      >
++        <Settings2Icon />
++        Thread options…
++      </MenuItem>
++    </>
++  );
++}
+diff --git a/apps/web/src/components/bots/bot.ts b/apps/web/src/components/bots/bot.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2022e7f6670554f1cce69037e74f79214522f6a4
+--- /dev/null
++++ b/apps/web/src/components/bots/bot.ts
+@@ -0,0 +1,264 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import {
++  hasUnseenCompletion,
++  resolveThreadListRowStatus,
++} from "@t3tools/client-runtime/state/thread-status";
++
++/** A bot is a thread whose title starts with this. Titles sync to every client, so bots do too. */
++const BOT_MARK = "🤖";
++export const BOT_MEMORY_FOLDER = "~/.t3/bots";
++
++/** Follows the mark in a title, so a bot looks the same on every client. */
++export const BOT_DESIGNS = {
++  bolt: { name: "Bolt", emoji: "⚡" },
++  miso: { name: "Miso", emoji: "🐱" },
++  boo: { name: "Boo", emoji: "👻" },
++  telly: { name: "Telly", emoji: "📺" },
++  orb: { name: "Orb", emoji: "🪐" },
++  tune: { name: "Tune", emoji: "🎧" },
++  sprout: { name: "Sprout", emoji: "🌱" },
++  nimbo: { name: "Nimbo", emoji: "🌧" },
++} as const;
++export type BotDesign = keyof typeof BOT_DESIGNS;
++export const BOT_DESIGN_IDS = Object.keys(BOT_DESIGNS) as BotDesign[];
++
++export function botHash(text: string): number {
++  let value = 0;
++  for (const char of text) value = (value * 31 + char.codePointAt(0)!) >>> 0;
++  return value;
++}
++
++export const isBotTitle = (title: string) => title.startsWith(BOT_MARK);
++
++const titleDesign = (title: string) =>
++  BOT_DESIGN_IDS.find((id) => title.startsWith(BOT_MARK + BOT_DESIGNS[id].emoji));
++
++/** A bot whose title names no design still always gets the same one. */
++export const botDesign = (title: string, threadId: string): BotDesign =>
++  titleDesign(title) ?? BOT_DESIGN_IDS[Math.floor(botHash(threadId) / 8) % BOT_DESIGN_IDS.length]!;
++
++export function botName(title: string): string {
++  const design = titleDesign(title);
++  const mark = isBotTitle(title) ? BOT_MARK + (design ? BOT_DESIGNS[design].emoji : "") : "";
++  return (
++    title
++      .slice(mark.length)
++      // t3plus marks its bots with this.
++      .replace(/^\s*\[\[t3plus:bot:v1\]\]/, "")
++      .trim() || "Bot"
++  );
++}
++
++export const botTitle = (name: string, design: BotDesign) =>
++  `${BOT_MARK}${BOT_DESIGNS[design].emoji} ${botName(name)}`;
++
++/** Ends the memory file's name, so the file is still found after the bot is renamed. */
++const memorySuffix = (threadId: string) => `-${threadId.replace(/[^a-zA-Z0-9]/g, "").slice(-8)}.md`;
++
++export function botMemoryPath(name: string, threadId: string): string {
++  const slug = name
++    .toLowerCase()
++    .replace(/[^a-z0-9]+/g, "-")
++    .slice(0, 40)
++    .replace(/^-|-$/g, "");
++  return `${BOT_MEMORY_FOLDER}/${slug || "bot"}${memorySuffix(threadId)}`;
++}
++
++export function findBotMemory(
++  entries: ReadonlyArray<{ readonly path: string }>,
++  threadId: string,
++): string | null {
++  const entry = entries.find(({ path }) => path.endsWith(memorySuffix(threadId)));
++  return entry ? `${BOT_MEMORY_FOLDER}/${entry.path}` : null;
++}
++
++/** What a bot does unless the user writes another role. */
++export const MANAGER_ROLE = `You manage threads for me.
++
++- Start a thread for each task with \`t3_thread_launch\` and \`notifyOnCompletion: true\`, then end your turn. You have my permission to start threads. Don't edit project files yourself unless I ask.
++- Delegate only quick lookups you need yourself.
++- Tell me only concise descriptions of changes, and trade-offs when there are any.
++- If a thread needs a decision or is blocked, send me its link and status, e.g. <link> BLOCKED, and ask me with your question tool. Pass my answer on to it.
++- Settle threads when they're done.
++- Don't run threads that could edit the same files at the same time, unless each has its own worktree. Ask me before merging.
++- You're only woken for a thread's first run. When you send it more work, tell it to message your thread with \`t3_thread_send\` when it finishes.`;
++
++/** The message that makes a thread a bot. The bot keeps its role in its memory. */
++export function botFirstMessage(input: {
++  readonly name: string;
++  readonly threadId: string;
++  readonly role: string;
++  /** Whether the thread had a conversation before it became a bot. */
++  readonly isConverted: boolean;
++}): string {
++  return `You are ${botName(input.name)}, a bot in T3 Code. Follow this role for this whole thread. Your thread id is ${input.threadId}.
++
++## Role
++${input.role.trim()}
++
++## Memory
++Your memory is \`${botMemoryPath(input.name, input.threadId)}\`. Create it now with your thread id, your role and this section at the top, then keep my preferences, decisions and things to do later below. No thread status or secrets. Reread it after your context is compacted.
++
++${
++  input.isConverted
++    ? "This thread is now a bot. Save what matters from our conversation so far to your memory, then carry on."
++    : "Create your memory, then introduce yourself in one sentence."
++}`;
++}
++
++type StatusKind = "approval" | "question" | "action" | "failed" | "done" | "working" | "waiting";
++
++function threadStatus(thread: EnvironmentThreadShell): StatusKind | null {
++  const status = resolveThreadListRowStatus(thread);
++  switch (status) {
++    case "approval":
++    case "action":
++    case "failed":
++    case "working":
++    case "waiting":
++      return status;
++    case "input":
++      return "question";
++    case "request":
++      return "action";
++    case "limited":
++      return "failed";
++    case "preparing":
++      return "working";
++    case "connecting":
++    case "reconnecting":
++    case "offline":
++    case "ready":
++      return hasUnseenCompletion(thread) ? "done" : null;
++  }
++}
++
++/** Most urgent first. */
++const STATUSES: ReadonlyArray<{
++  readonly kind: StatusKind;
++  readonly label: string;
++  readonly count: (count: number) => string;
++}> = [
++  {
++    kind: "approval",
++    label: "Needs approval",
++    count: (n) => (n === 1 ? "1 approval" : `${n} approvals`),
++  },
++  {
++    kind: "question",
++    label: "Has a question",
++    count: (n) => (n === 1 ? "1 question" : `${n} questions`),
++  },
++  { kind: "action", label: "Needs you", count: (n) => (n === 1 ? "1 needs you" : `${n} need you`) },
++  { kind: "failed", label: "Failed", count: (n) => `${n} failed` },
++  { kind: "working", label: "Working", count: (n) => `${n} running` },
++  { kind: "waiting", label: "Waiting", count: (n) => `${n} waiting` },
++  { kind: "done", label: "Done", count: (n) => `${n} done` },
++];
++
++export interface BotStatus {
++  readonly kind: StatusKind;
++  readonly label: string;
++}
++
++export interface BotThread {
++  readonly thread: EnvironmentThreadShell;
++  readonly status: BotStatus | null;
++}
++
++export interface Bot {
++  readonly thread: EnvironmentThreadShell;
++  readonly name: string;
++  readonly design: BotDesign;
++  /** The threads in the bot's group, those that need the user first. */
++  readonly threads: ReadonlyArray<BotThread>;
++  /** The bot's and its threads' status in one line, coloured by the most urgent. */
++  readonly status: BotStatus | null;
++}
++
++function withStatus(thread: EnvironmentThreadShell): BotThread {
++  const kind = threadStatus(thread);
++  const status = STATUSES.find((candidate) => candidate.kind === kind);
++  return { thread, status: status ? { kind: status.kind, label: status.label } : null };
++}
++
++export function combineStatuses(all: ReadonlyArray<BotStatus>): BotStatus | null {
++  const [only] = all;
++  if (all.length === 1 && only) {
++    return only.kind === "waiting" ? { ...only, label: "Waiting on background work" } : only;
++  }
++  const counts = STATUSES.flatMap(({ kind, count }) => {
++    const matching = all.filter((status) => status.kind === kind).length;
++    return matching > 0 ? [{ kind, label: count(matching) }] : [];
++  });
++  return counts[0]
++    ? { kind: counts[0].kind, label: counts.map(({ label }) => label).join(" · ") }
++    : null;
++}
++
++const urgency = ({ status }: BotThread) =>
++  status === null ? STATUSES.length : STATUSES.findIndex(({ kind }) => kind === status.kind);
++
++const isSettled = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
++const isActiveBot = (thread: EnvironmentThreadShell) =>
++  isBotTitle(thread.title) && !isSettled(thread);
++
++/**
++ * T3 puts a thread an agent starts in the group of the thread that started it, so a bot's threads
++ * are those in its group. The oldest bot owns a group that holds several. Settled threads and
++ * bots stay with the others, for the Settled section. A bot that `isInScope` leaves out still
++ * shows while one of its threads is in scope, like a group's heading.
++ */
++export function collectBots(
++  threads: ReadonlyArray<EnvironmentThreadShell>,
++  isInScope: (thread: EnvironmentThreadShell) => boolean = () => true,
++): {
++  readonly bots: ReadonlyArray<Bot>;
++  readonly others: ReadonlyArray<EnvironmentThreadShell>;
++} {
++  const botThreads = threads
++    .filter(isActiveBot)
++    .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
++  if (botThreads.length === 0) return { bots: [], others: threads };
++
++  const membersByGroup = new Map<string, EnvironmentThreadShell[]>();
++  for (const { group } of botThreads) if (group) membersByGroup.set(group.id, []);
++  const others = threads.filter((thread) => {
++    if (isActiveBot(thread)) return false;
++    if (isSettled(thread)) return true;
++    const members = thread.group ? membersByGroup.get(thread.group.id) : undefined;
++    if (isInScope(thread)) members?.push(thread);
++    return members === undefined;
++  });
++
++  const bots = botThreads.map((thread): Bot => {
++    const members = (thread.group && membersByGroup.get(thread.group.id)) ?? [];
++    if (thread.group) membersByGroup.delete(thread.group.id);
++    const owned = members
++      .map(withStatus)
++      .toSorted(
++        (a, b) => urgency(a) - urgency(b) || b.thread.createdAt.localeCompare(a.thread.createdAt),
++      );
++    const own = withStatus(thread).status;
++    // While its threads run, that the bot itself has replied or is waiting is no news.
++    const isOwnNews =
++      (own?.kind !== "done" && own?.kind !== "waiting") ||
++      !owned.some(({ status }) => status?.kind === "working");
++    const all = [isOwnNews ? own : null, ...owned.map(({ status }) => status)].filter(
++      (status) => status !== null,
++    );
++    return {
++      thread,
++      name: botName(thread.title),
++      design: botDesign(thread.title, thread.id),
++      threads: owned,
++      status: combineStatuses(all),
++    };
++  });
++  return {
++    bots: bots
++      .filter((bot) => bot.threads.length > 0 || isInScope(bot.thread))
++      .toSorted((a, b) => a.name.localeCompare(b.name)),
++    others,
++  };
++}
+diff --git a/apps/web/src/components/bots/bots.test.ts b/apps/web/src/components/bots/bots.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c9b85e9103a114254119b56c0d34e0f492278fb2
+--- /dev/null
++++ b/apps/web/src/components/bots/bots.test.ts
+@@ -0,0 +1,156 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { describe, expect, it } from "vite-plus/test";
++
++import {
++  BOT_DESIGN_IDS,
++  botDesign,
++  botFirstMessage,
++  botName,
++  botMemoryPath,
++  botTitle,
++  collectBots,
++  findBotMemory,
++  isBotTitle,
++} from "./bot";
++
++const thread = (id: string, title: string, overrides: object = {}) =>
++  ({
++    id,
++    title,
++    environmentId: "env",
++    createdAt: "2026-01-01",
++    latestRun: null,
++    runtime: null,
++    pendingBackgroundTasks: [],
++    source: {},
++    settledOverride: null,
++    ...overrides,
++  }) as unknown as EnvironmentThreadShell;
++const group = (id: string) => ({ group: { id, name: id } });
++const running = { runtime: { status: "running" } };
++
++describe("bot names and memory", () => {
++  it("marks and unmarks a title once", () => {
++    expect(botTitle("Rex", "miso")).toBe("🤖🐱 Rex");
++    expect(botTitle(botTitle(" Rex ", "miso"), "orb")).toBe("🤖🪐 Rex");
++    expect(botName("🤖🐱 Rex")).toBe("Rex");
++    expect(botName("🤖 Rex")).toBe("Rex");
++    expect(botName("🤖 🐱 Rex")).toBe("🐱 Rex");
++    expect(botName("Rex")).toBe("Rex");
++    expect(isBotTitle("🐱 Rex")).toBe(false);
++  });
++
++  it("reads the design from the title, and always picks the same one without", () => {
++    for (const id of BOT_DESIGN_IDS) expect(botDesign(botTitle("Rex", id), "a")).toBe(id);
++    expect(botDesign("🤖 Rex", "a")).toBe(botDesign("🤖 Other", "a"));
++  });
++
++  it("finds the memory after a rename", () => {
++    const id = "mcp:launch:0123-abcdef99";
++    const path = botMemoryPath("Étude: Research/Bot", id);
++    expect(path).toBe("~/.t3/bots/tude-research-bot-abcdef99.md");
++    expect(botMemoryPath("研究", id)).toBe("~/.t3/bots/bot-abcdef99.md");
++    const entries = [{ path: "rex-11111111.md" }, { path: "tude-research-bot-abcdef99.md" }];
++    expect(findBotMemory(entries, id)).toBe(path);
++    expect(findBotMemory(entries.slice(0, 1), id)).toBeNull();
++  });
++
++  it("drops the t3plus marker", () => {
++    expect(botTitle("[[t3plus:bot:v1]] MANAGER", "boo")).toBe("🤖👻 MANAGER");
++  });
++
++  it("gives the bot its role, thread and memory, and what to do first", () => {
++    const input = { name: "Rex", threadId: "abc-12345678", role: " Review PRs. " };
++    const message = botFirstMessage({ ...input, isConverted: false });
++    expect(message).toContain("Your thread id is abc-12345678.");
++    expect(message).toContain("## Role\nReview PRs.\n");
++    expect(message).toContain("`~/.t3/bots/rex-12345678.md`");
++    expect(message).toContain("introduce yourself");
++    expect(botFirstMessage({ ...input, isConverted: true })).toContain("conversation so far");
++  });
++});
++
++describe("collectBots", () => {
++  it("leaves the list alone without bots", () => {
++    const threads = [thread("a", "A", group("g"))];
++    expect(collectBots(threads)).toEqual({ bots: [], others: threads });
++    expect(collectBots(threads).others).toBe(threads);
++  });
++
++  it("puts a group's threads under its bot, the ones that need the user first", () => {
++    const { bots, others } = collectBots([
++      thread("old", "Old", { ...group("g"), settledOverride: "settled" }),
++      thread("idle", "Idle", group("g")),
++      thread("run", "Run", { ...group("g"), ...running }),
++      thread("ask", "Ask", { ...group("g"), hasPendingUserInput: true }),
++      thread("bot", "🤖 Rex", { ...group("g"), ...running }),
++      thread("else", "Else", group("h")),
++      thread("solo", "Solo"),
++    ]);
++    expect(others.map(({ id }) => id)).toEqual(["old", "else", "solo"]);
++    expect(bots).toHaveLength(1);
++    expect(bots[0]!.threads.map((entry) => entry.thread.id)).toEqual(["ask", "run", "idle"]);
++    expect(bots[0]!.status).toEqual({ kind: "question", label: "1 question · 2 running" });
++  });
++
++  it("does not call a bot done or waiting while its threads run", () => {
++    const done = {
++      latestRun: { status: "completed", completedAt: "2026-01-02T00:00:00Z" },
++      lastVisitedAt: "2026-01-01T00:00:00Z",
++    };
++    const waiting = { runtime: { status: "idle" } };
++    const statusOf = (own: object, ...children: object[]) =>
++      collectBots([
++        thread("bot", "🤖 Rex", { ...group("g"), ...own }),
++        ...children.map((child, index) => thread(`c${index}`, "C", { ...group("g"), ...child })),
++      ]).bots[0]!.status;
++    expect(statusOf(done, running, running)).toEqual({ kind: "working", label: "2 running" });
++    expect(statusOf(waiting, running)).toEqual({ kind: "working", label: "Working" });
++    expect(statusOf(done, running, done)).toEqual({ kind: "working", label: "1 running · 1 done" });
++    expect(statusOf(done, done)).toEqual({ kind: "done", label: "2 done" });
++    expect(statusOf(waiting)).toEqual({ kind: "waiting", label: "Waiting on background work" });
++  });
++
++  it("gives a settled bot and its threads back to the list", () => {
++    const threads = [
++      thread("bot", "🤖 Rex", { ...group("g"), settledOverride: "settled" }),
++      thread("child", "Child", group("g")),
++    ];
++    expect(collectBots(threads)).toEqual({ bots: [], others: threads });
++  });
++
++  it("filters bots like groups, and never gives a bot's thread back to the list", () => {
++    const threads = [
++      thread("b1", "🤖 One", { ...group("g"), projectId: "a" }),
++      thread("child", "Child", { ...group("g"), projectId: "b" }),
++      thread("b2", "🤖 Two", { projectId: "a" }),
++    ];
++    const scopedTo = (projectId: string) => {
++      const { bots, others } = collectBots(threads, (entry) => entry.projectId === projectId);
++      expect(others).toEqual([]);
++      return bots.map((bot) => [bot.name, bot.threads.length]);
++    };
++    expect(scopedTo("a")).toEqual([
++      ["One", 0],
++      ["Two", 0],
++    ]);
++    expect(scopedTo("b")).toEqual([["One", 1]]);
++    expect(scopedTo("c")).toEqual([]);
++  });
++
++  it("spells out a lone status, and gives a shared group to the oldest bot", () => {
++    const { bots } = collectBots([
++      thread("b2", "🤖 Two", { ...group("g"), createdAt: "2026-02-01" }),
++      thread("b1", "🤖 One", group("g")),
++      thread("child", "Child", { ...group("g"), hasPendingApprovals: true }),
++      thread("b3", "🤖 Three"),
++    ]);
++    expect(bots.map((bot) => [bot.name, bot.threads.length])).toEqual([
++      ["One", 1],
++      ["Three", 0],
++      ["Two", 0],
++    ]);
++    expect(bots[0]!.status?.label).toBe("Needs approval");
++    expect(bots[1]!.status).toBeNull();
++  });
++});
+diff --git a/apps/web/src/components/bots/useBotActions.ts b/apps/web/src/components/bots/useBotActions.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4088ee716bfc81844787ced52e2f0cc0eca9f529
+--- /dev/null
++++ b/apps/web/src/components/bots/useBotActions.ts
+@@ -0,0 +1,181 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
++import {
++  type AtomCommandResult,
++  executeAtomQuery,
++  squashAtomCommandFailure,
++} from "@t3tools/client-runtime/state/runtime";
++import type {
++  EnvironmentProject,
++  EnvironmentThreadShell,
++} from "@t3tools/client-runtime/state/shell";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
++import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
++
++import { newMessageId } from "../../lib/utils";
++import { appAtomRegistry } from "../../rpc/atomRegistry";
++import { readThreadShells, waitForThreadShell } from "../../state/entities";
++import { projectEnvironment } from "../../state/projects";
++import { serverEnvironment } from "../../state/server";
++import { threadEnvironment } from "../../state/threads";
++import { useAtomCommand } from "../../state/use-atom-command";
++import { useOrchestrationCommand } from "../../state/use-orchestration-command";
++import {
++  type BotDesign,
++  BOT_MEMORY_FOLDER,
++  botFirstMessage,
++  botName,
++  botTitle,
++  findBotMemory,
++} from "./bot";
++
++function valueOrThrow<A, E>(result: AtomCommandResult<A, E>): A {
++  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
++  return result.value;
++}
++
++export interface BotDraft {
++  readonly name: string;
++  readonly design: BotDesign;
++  readonly role: string;
++}
++
++/** These throw when a step fails. */
++export function useBotActions() {
++  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
++  const updateThread = useOrchestrationCommand(threadEnvironment.updateMetadata, {
++    reportFailure: false,
++  });
++  const pinThread = useOrchestrationCommand(threadEnvironment.pin);
++  const unpinThread = useOrchestrationCommand(threadEnvironment.unpin);
++  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
++
++  const enableThreadGroups = async (environmentId: EnvironmentId) => {
++    valueOrThrow(
++      await updateSettings({ environmentId, input: { patch: { threadGroupsEnabled: true } } }),
++    );
++  };
++
++  /** Keeps the bot on top in clients without this mod too, and from settling by itself. */
++  const pin = ({ environmentId, threadId }: ScopedThreadRef) => {
++    const orderKey = topOfPinnedRunOrderKey(
++      readThreadShells().map((thread) => (thread.pinnedAt ? thread.pinOrderKey : null)),
++    );
++    return pinThread({ environmentId, input: { threadId, ...(orderKey ? { orderKey } : {}) } });
++  };
++
++  const create = async (
++    project: EnvironmentProject,
++    threadId: ThreadId,
++    { name, design, role }: BotDraft,
++  ): Promise<ScopedThreadRef> => {
++    const { environmentId } = project;
++    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
++    const modelSelection = config
++      ? scheduledTaskDefaultModel(
++          {
++            settings: config.settings,
++            providers: config.providers,
++            managedPolicy: config.managedPolicy,
++          },
++          project,
++        )
++      : null;
++    if (!config || !modelSelection) throw new Error("Set up a provider on this computer first.");
++    const modes = {
++      runtimeMode: resolveProjectSettings(config.settings, project.id, project).settings
++        .defaultRuntimeMode,
++      interactionMode: "default" as const,
++    };
++    valueOrThrow(
++      await startTurn({
++        environmentId,
++        input: {
++          threadId,
++          message: {
++            messageId: newMessageId(),
++            role: "user",
++            text: botFirstMessage({ name, threadId, role, isConverted: false }),
++            attachments: [],
++          },
++          modelSelection,
++          ...modes,
++          bootstrap: {
++            createThread: {
++              projectId: project.id,
++              title: botTitle(name, design),
++              modelSelection,
++              ...modes,
++              branch: null,
++              worktreePath: null,
++              createdAt: new Date().toISOString(),
++            },
++          },
++        },
++      }),
++    );
++    const ref = scopeThreadRef(environmentId, threadId);
++    await waitForThreadShell(ref);
++    await pin(ref);
++    return ref;
++  };
++
++  const setTitle = async (thread: EnvironmentThreadShell, title: string) => {
++    valueOrThrow(
++      await updateThread({
++        environmentId: thread.environmentId,
++        input: { threadId: thread.id, title },
++      }),
++    );
++  };
++
++  const turnIntoBot = async (thread: EnvironmentThreadShell, { name, design, role }: BotDraft) => {
++    await setTitle(thread, botTitle(name, design));
++    valueOrThrow(
++      await startTurn({
++        environmentId: thread.environmentId,
++        input: {
++          threadId: thread.id,
++          message: {
++            messageId: newMessageId(),
++            role: "user",
++            text: botFirstMessage({ name, threadId: thread.id, role, isConverted: true }),
++            attachments: [],
++          },
++          runtimeMode: thread.runtimeMode,
++          interactionMode: thread.interactionMode,
++        },
++      }),
++    );
++    await pin(scopeThreadRef(thread.environmentId, thread.id));
++  };
++
++  const turnIntoThread = async (thread: EnvironmentThreadShell) => {
++    await setTitle(thread, botName(thread.title));
++    await unpinThread({ environmentId: thread.environmentId, input: { threadId: thread.id } });
++  };
++
++  return {
++    enableThreadGroups,
++    create,
++    turnIntoBot,
++    edit: (thread: EnvironmentThreadShell, { name, design }: BotDraft) =>
++      setTitle(thread, botTitle(name, design)),
++    turnIntoThread,
++  };
++}
++
++/** Null when the bot has not written its memory yet. */
++export async function readBotMemoryPath(thread: EnvironmentThreadShell): Promise<string | null> {
++  const result = await executeAtomQuery(
++    appAtomRegistry,
++    projectEnvironment.listEntries({
++      environmentId: thread.environmentId,
++      input: { cwd: BOT_MEMORY_FOLDER, directoryPath: "" },
++    }),
++    { refresh: true, signal: AbortSignal.timeout(15_000) },
++  );
++  return result._tag === "Success" ? findBotMemory(result.value.entries, thread.id) : null;
++}
+diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
+index 3a8301a9fd12d2c5cf9a7aa8896a0744efc50b6a..fcdc3e2e8dcc18929447e3b2b24d4272b853290a 100644
+--- a/apps/web/src/components/threadActionMenu.logic.ts
++++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -11,6 +11,7 @@ export type ThreadActionMenuId =
+   | "popout"
+   | "new-thread-on-branch"
+   | "turn-into-project"
++  | "turn-into-bot"
+   | "project-settings"
+   | "pin"
+   | "unpin"
+@@ -142,6 +143,7 @@ export interface ThreadActionMenuState {
+   readonly canMoveWorkspace?: boolean;
+   /** A No project thread with its own folder, on a server that can promote it. */
+   readonly canTurnIntoProject?: boolean;
++  readonly canTurnIntoBot?: boolean;
+   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
+   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
+ }
+@@ -448,6 +450,9 @@ export function buildSidebarThreadMenuItems(
+           },
+         ]
+       : []),
++    ...(state.canTurnIntoBot
++      ? [{ id: "turn-into-bot" as const, label: "Turn into bot…", disabled: state.isRunning }]
++      : []),
+   ];
+   const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+     ...(state.canContinueElsewhere

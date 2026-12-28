@@ -152,6 +152,7 @@ The loader ones need [the loader](#the-loader) and a full restart of T3.
 
 | example               | kind         | what it does |
 |-----------------------|--------------|--------------|
+| `bots`                | source patch | Adds a Bots section to the sidebar. A bot is a pinned thread with a role, a face that shows its status and a memory file in `~/.t3/bots/`; the threads it starts are listed under it. That needs T3's thread groups (a Labs beta), which the New bot window offers to turn on. |
 | `device-panel`        | source patch | Adds an Active devices button to the sidebar footer. It lists running simulators and emulators and the threads using them, and can shut them down. |
 | `env-toggle`          | source patch | Adds an Environments button to the sidebar footer, with an on/off switch per linked environment. |
 | `uncommitted-changes` | source patch | Makes Changes in the thread details panel count only uncommitted changes, not the whole branch. |
