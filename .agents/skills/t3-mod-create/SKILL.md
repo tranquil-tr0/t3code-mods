@@ -3,7 +3,7 @@ name: t3-mod-create
 description: Create, change or fix a mod for the T3 Code desktop app (tray, buttons, UI tweaks, custom CSS, patching T3's behaviour).
 ---
 
-Create or change a mod for T3 Code. Each mod is one folder in `~/.t3/mods/<name>/` (kebab-case; a `_` prefix disables it). Mods don't belong in this repo, and the loader and `t3mods.mjs` shouldn't change for one mod; if a mod can't work without that, say so and ask first. If a request is beyond what a mod can do, say so before writing anything, with a one-line reason and what it would take instead (a fork, an upstream request).
+Create or change a mod for T3 Code. Each mod is one folder in `~/.t3/mods/<name>/` (kebab-case; a `_` prefix or a file named `disabled` in it turns it off). Mods don't belong in this repo, and the loader and `t3mods.mjs` shouldn't change for one mod; if a mod can't work without that, say so and ask first. If a request is beyond what a mod can do, say so before writing anything, with a one-line reason and what it would take instead (a fork, an upstream request).
 
 First check that T3 doesn't already have the feature: search its settings and docs in the checkout below.
 

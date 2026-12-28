@@ -3,12 +3,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const electron = require("electron");
+const { MODS_DIR, enabledMods } = require("./mods.cjs");
+const installManager = require("./manager.cjs");
 const { rebuild } = require("./rebuild.cjs");
 
 const { app, protocol, ipcMain, session } = electron;
 
 const ASAR_PATH = app.getAppPath();
-const MODS_DIR = process.env.T3MODS_DIR || path.join(require("node:os").homedir(), ".t3/mods");
 const DESKTOP_ORIGIN = "t3code://app";
 /** Everything that went wrong since T3 started, for the notice in a modded frontend. */
 const problems = new Set();
@@ -21,31 +22,22 @@ function log(level, ...parts) {
 
 const stockPkg = JSON.parse(fs.readFileSync(path.join(ASAR_PATH, "package.json"), "utf8"));
 
-const isEnabledMod = (entry) => entry.isDirectory() && !entry.name.startsWith("_") && !entry.name.startsWith(".");
-
 function loadMods() {
-  let entries = [];
   try {
-    entries = fs.readdirSync(MODS_DIR, { withFileTypes: true });
-  } catch (error) {
-    log("error", `cannot read mods dir ${MODS_DIR}`, error);
-    return [];
-  }
-  return entries
-    .filter(isEnabledMod)
-    .map((e) => {
-      const dir = path.join(MODS_DIR, e.name);
-      const file = (name) => (fs.existsSync(path.join(dir, name)) ? path.join(dir, name) : null);
+    return enabledMods().map((mod) => {
+      const file = (name) => (fs.existsSync(path.join(mod.dir, name)) ? path.join(mod.dir, name) : null);
       return {
-        name: e.name,
-        dir,
+        ...mod,
         main: file("main.cjs"),
         renderer: file("renderer.js"),
         style: file("style.css"),
         patches: file("patches.cjs"),
       };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    });
+  } catch (error) {
+    log("error", `cannot read mods dir ${MODS_DIR}`, error);
+    return [];
+  }
 }
 
 const mods = loadMods();
@@ -127,10 +119,11 @@ function makeApi(mod) {
   };
 }
 
-// Used by the notice in a modded frontend (frontend/notice.js).
-const noticeApi = makeApi({ name: "t3mods" });
-noticeApi.handle("rebuild", rebuild);
-noticeApi.handle("problems", () => [...problems]);
+// Used by the mod manager and by the notice in a modded frontend (frontend/notice.js).
+const loaderApi = makeApi({ name: "t3mods" });
+loaderApi.handle("rebuild", rebuild);
+loaderApi.handle("problems", () => [...problems]);
+installManager({ api: loaderApi, running: mods });
 
 for (const mod of mods) {
   if (!mod.main) continue;
@@ -159,7 +152,9 @@ function readOrNull(file) {
 }
 
 function injectRendererFromDisk(webContents) {
+  const enabled = new Set(enabledMods().map((mod) => mod.name));
   for (const mod of mods) {
+    if (!enabled.has(mod.name)) continue;
     if (mod.style) {
       const css = readOrNull(mod.style);
       if (css) webContents.insertCSS(css).catch((error) => log("error", `mod ${mod.name}: insertCSS failed`, error));

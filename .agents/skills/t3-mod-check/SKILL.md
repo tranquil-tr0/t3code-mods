@@ -16,7 +16,7 @@ T3MODS_BUILD_DIR=$(mktemp -d) node $REPO/t3mods.mjs build
 ```sh
 node $SKILL/check.mjs              # all enabled mods
 node $SKILL/check.mjs _<name>      # one mod, here a working copy
-node $SKILL/check.mjs --all        # include disabled `_` mods
+node $SKILL/check.mjs --all        # include disabled mods
 ```
 `$SKILL` is this skill's folder. The script reads the web bundle straight from `/opt/t3code-bin/resources/app.asar` (no extraction, about a second). It applies every patch the way the loader does: mods sorted by name, patches in order, on each web-client `.js` file whose name matches `file`. When it checks a `_<name>` copy, the copy stands in for `<name>`. Naming mods only limits what is reported; the other enabled mods are still applied. It exits 1 if anything is broken. Per mod it reports:
 - **no file matches**: T3 renamed or merged the chunk.

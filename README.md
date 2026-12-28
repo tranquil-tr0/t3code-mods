@@ -52,7 +52,7 @@ Rebuild button.
   `--skip-failed` builds without the mods that don't fit.
 - `--from owner/repo@ref` builds from a fork, and also accepts a URL or local folder. Only committed
   changes are used. Add `--t3-version` if the ref isn't a release tag.
-- Mods apply in name order. A `_` prefix disables one. Each patch is saved against plain T3, so
+- Mods apply in name order. A `_` prefix or a file named `disabled` in its folder turns one off. Each patch is saved against plain T3, so
   the others can be turned off; `export` warns when a mod only works on top of another.
 - Mods that change the main process or server still need the loader. The notice also says when the
   loader is missing or a mod reports a problem.
@@ -72,9 +72,15 @@ desktop files of a [t3plus](https://github.com/alextyhwang/t3plus) release:
 An add-on has T3's full access, so only add ones you trust. To update one, replace its files and
 rebuild. To remove it, delete its folder and rebuild.
 
+## Managing mods
+
+With the [loader](#the-loader) installed, **View > Manage Mods…** lists your mods. You can turn them on
+or off, or move them to the trash. It says when a change needs a rebuild or a restart. It's part of
+the loader and not a mod, so it also works on T3's own UI and when a mod or build is broken.
+
 ## The loader
 
-Only needed for mods that change T3's main process or server. It patches the installed app
+Needed for mods that change T3's main process or server, and for the mod manager. It patches the installed app
 (`t3code-bin`) to load them from `~/.t3/mods/`.
 
 ### Install
@@ -117,8 +123,8 @@ After a T3 update, `.agents/skills/t3-mod-check/` covers every installed mod: a 
 <details>
 <summary>Details for writing by hand, or if you are an agent</summary>
 
-Each folder in `~/.t3/mods/` is one mod (`T3MODS_DIR` overrides the location). Prefix a
-folder with `_` to disable it. A mod can combine these, except `source.patch` with `patches.cjs`.
+Each folder in `~/.t3/mods/` is one mod (`T3MODS_DIR` overrides the location). To
+turn one off, prefix the folder with `_` or put a file named `disabled` in it. A mod can combine these, except `source.patch` with `patches.cjs`.
 
 Built into the interface by `t3mods.mjs build`:
 

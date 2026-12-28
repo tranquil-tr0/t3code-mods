@@ -45,10 +45,11 @@
       <pre id="details" hidden></pre>
       <footer>
         <button type="button" id="rebuild" hidden>Rebuild</button>
+        <button type="button" id="manage" hidden>Manage mods</button>
         <button type="button" id="dismiss">Dismiss</button>
       </footer>
     </section>`;
-  const [message, details, rebuild, dismiss] = ["message", "details", "rebuild", "dismiss"].map((id) =>
+  const [message, details, rebuild, manage, dismiss] = ["message", "details", "rebuild", "manage", "dismiss"].map((id) =>
     root.getElementById(id),
   );
   const show = (text, detail) => {
@@ -82,6 +83,8 @@
     rebuild.textContent = "Try again";
     rebuild.disabled = false;
   });
+  manage.hidden = !bridge;
+  manage.addEventListener("click", () => bridge.invoke("t3mods", "open-manager"));
   dismiss.addEventListener("click", () => {
     localStorage.setItem(dismissedKey, problem);
     host.remove();

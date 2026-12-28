@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import modsFolder from "./loader/mods.cjs";
 
 const COMMAND = `node ${process.argv[1]}`;
 const USAGE = `Usage: ${COMMAND} <command>
@@ -17,11 +18,9 @@ tag, add --t3-version <version> to say which T3 Code version the source is based
 
 const STOCK_REPO = "pingdotgg/t3code";
 const ASAR = "/opt/t3code-bin/resources/app.asar";
-const MODS_DIR = process.env.T3MODS_DIR || path.join(os.homedir(), ".t3/mods");
-const BUILD_DIR = process.env.T3MODS_BUILD_DIR || path.join(os.homedir(), ".t3/mod-build");
+const { MODS_DIR, BUILD_DIR, FRONTEND_DIR, enabledMods } = modsFolder;
 const SOURCE_DIR = path.join(BUILD_DIR, "source");
 const EDIT_DIR = path.join(BUILD_DIR, "edit");
-const FRONTEND_DIR = path.join(BUILD_DIR, "frontend");
 const BASE_HEADER = "T3-Version: ";
 const RELEASE_TAG = /^v(\d+\.\d+\.\d+(?:-[\w.]+)?)$/;
 
@@ -95,14 +94,8 @@ function resolveSource({ from, "t3-version": explicitVersion }) {
   return { label: ref ? `${repo}@${ref}` : repo, url: repoUrl(repo), ref: ref ?? "HEAD", t3Version };
 }
 
-/** Enabled mods with a source patch, in the order they are applied. */
-function modFolders() {
-  return fs
-    .readdirSync(MODS_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !/^[_.]/.test(entry.name))
-    .map(({ name }) => ({ name, dir: path.join(MODS_DIR, name), patch: path.join(MODS_DIR, name, "source.patch") }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
+/** Enabled mods, in the order they are applied. */
+const modFolders = () => enabledMods().map((mod) => ({ ...mod, patch: path.join(mod.dir, "source.patch") }));
 
 const listMods = () => modFolders().filter((mod) => fs.existsSync(mod.patch));
 
@@ -123,12 +116,10 @@ function fetchPatchBase(dir, version) {
   git(dir, "fetch", "--quiet", "--depth", "1", repoUrl(STOCK_REPO), `+refs/tags/v${version}:${ref}`);
 }
 
-const LOADER_FILES = ["main.cjs", "renderer.js", "style.css", "patches.cjs"];
-
 /** Enabled mods that need the loader for some or all of what they do. */
 const loaderMods = () =>
   modFolders()
-    .filter(({ dir }) => LOADER_FILES.some((file) => fs.existsSync(path.join(dir, file))))
+    .filter((mod) => mod.usesLoader)
     .map(({ name }) => name);
 
 function commit(dir, message) {

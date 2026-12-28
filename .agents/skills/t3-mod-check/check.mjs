@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Usage: node check.mjs [mod...] [--all] [--asar <path>] [--mods <dir>]
 //   mod...  report only these; the other enabled mods are still applied, as in the loader
-//   --all   also check disabled `_` mods
+//   --all   also check disabled mods
 // A checked `_name` stands in for `name`, so a working copy is tested as if it were swapped in.
 import fs from "node:fs";
 import os from "node:os";
@@ -95,6 +95,7 @@ if (unknown.length) {
 }
 const copies = folders.filter((name) => name.startsWith("_") && (options.all || names.includes(name)));
 const mods = folders
+  .filter((name) => options.all || names.includes(name) || !fs.existsSync(path.join(MODS_DIR, name, "disabled")))
   .filter((name) => copies.includes(name) || (!name.startsWith("_") && (names.includes(name) || !copies.includes(`_${name}`))))
   .map((name) => ({ name, dir: path.join(MODS_DIR, name), problems: [], notes: [] }))
   .sort((a, b) => baseName(a.name).localeCompare(baseName(b.name)));
