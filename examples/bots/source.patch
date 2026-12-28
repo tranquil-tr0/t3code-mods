@@ -1,7 +1,7 @@
 T3-Version: 0.1.18
 
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f545aa6c362b861cf95a3241b1f0706..752a60c071a20dd6ff5239b8545d42223f8f3716 100644
+index 51e109708f545aa6c362b861cf95a3241b1f0706..c76fb66e3abf0ad79933993bd2a56553ba06f93a 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -277,6 +277,8 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
@@ -96,13 +96,17 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..752a60c071a20dd6ff5239b8545d4222
              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
                {projects.length === 0 ? (
                  <>
-@@ -4204,6 +4223,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4204,6 +4223,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          onDraftContextMenu={handleDraftContextMenu}
                          onFileDropDraft={handleFileDrop}
                        />,
 +                      <li key="bots" className="list-none">
 +                        <SidebarBots
 +                          bots={bots}
++                          layout={rowLayout}
++                          projectByKey={projectByKey}
++                          projectIconFallbacksByKey={projectIconFallbacksByKey}
++                          projectDisplayNameByKey={projectDisplayNameByKey}
 +                          activeKey={routeRowThreadKey}
 +                          revealRow={revealActiveRow}
 +                          onThreadContextMenu={handleSearchResultContextMenu}
@@ -1061,14 +1065,19 @@ index 0000000000000000000000000000000000000000..2bcf7fe42c1a177387af27e05d9074ae
 +}
 diff --git a/apps/web/src/components/bots/SidebarBots.tsx b/apps/web/src/components/bots/SidebarBots.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f1765611f90990
+index 0000000000000000000000000000000000000000..f789b5b88a933f1a7aa9bf911f418b15959e4738
 --- /dev/null
 +++ b/apps/web/src/components/bots/SidebarBots.tsx
-@@ -0,0 +1,475 @@
+@@ -0,0 +1,554 @@
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
++import type { SidebarRowLayout } from "@t3tools/client-runtime/thread-row-layout";
 +import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 +import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import type {
++  EnvironmentProject,
++  EnvironmentThreadShell,
++} from "@t3tools/client-runtime/state/shell";
 +import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import type { ContextMenuSource } from "@t3tools/contracts/ipc";
@@ -1077,7 +1086,6 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +import { useMessages } from "gt-react";
 +import {
 +  CalendarClockIcon,
-+  EllipsisIcon,
 +  MessageSquareIcon,
 +  NotebookTextIcon,
 +  PencilIcon,
@@ -1096,6 +1104,8 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +import { useEnvironmentQuery } from "../../state/query";
 +import { serverEnvironment } from "../../state/server";
 +import { buildThreadRouteParams } from "../../threadRoutes";
++import { ProjectFavicon } from "../ProjectFavicon";
++import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 +import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 +import { Button } from "../ui/button";
 +import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
@@ -1107,13 +1117,13 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +  MenuItemLabel,
 +  MenuPopup,
 +  MenuSeparator,
-+  MenuTrigger,
 +} from "../ui/menu";
 +import { useSidebarMobile } from "../ui/sidebar";
 +import { stackedThreadToast, toastManager } from "../ui/toast";
 +import { type Bot, type BotStatus, collectBots, combineStatuses } from "./bot";
 +import type { BotDialogRequest } from "./BotDialog";
 +import { BotFace } from "./BotFace";
++import { type BotRowPlace, botRowPlaces } from "./botRowPlaces";
 +import { useBotLook } from "./botLook";
 +import { readBotMemoryPath, useBotActions } from "./useBotActions";
 +
@@ -1165,6 +1175,82 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +  ).bots;
 +}
 +
++/** The maps go by `<environment id>:<project id>`. */
++interface RowContext {
++  readonly layout: SidebarRowLayout;
++  readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
++  readonly projectIconFallbacksByKey: ReadonlyMap<string, ReadonlyArray<EnvironmentProject>>;
++  readonly projectDisplayNameByKey: ReadonlyMap<string, string>;
++}
++
++function BotRowText(props: RowContext & { readonly bot: Bot }) {
++  const { thread, name, status } = props.bot;
++  const projectKey = `${thread.environmentId}:${thread.projectId}`;
++  const project = props.projectByKey.get(projectKey);
++  const projectName = props.projectDisplayNameByKey.get(projectKey) ?? project?.title;
++  const places = botRowPlaces(props.layout);
++  const hidesIcon = props.layout.hidden.some(({ id }) => id === "projectIcon");
++
++  const at = (place: BotRowPlace): ReactNode => {
++    const isRight = place !== "bottom-left";
++    if (places.status === place) {
++      return (
++        // Keeps its width: the name and project only take what it leaves.
++        <span
++          className={cn(
++            "min-w-0 shrink-[0.01] truncate text-xs tabular-nums",
++            isRight && "ml-auto",
++            status ? STATUS_CLASS[status.kind].text : "text-secondary-label",
++          )}
++          title={status?.label}
++        >
++          {status ? status.label : <IdleTime thread={thread} />}
++        </span>
++      );
++    }
++    if (places.project !== place || !project) return null;
++    return (
++      <span
++        className={cn(
++          "flex min-w-12 max-w-max grow basis-0 items-center gap-1.5",
++          isRight && "ml-auto",
++        )}
++        title={projectName}
++      >
++        {hidesIcon ? null : (
++          <ProjectFavicon
++            project={project}
++            fallbackProjects={props.projectIconFallbacksByKey.get(projectKey) ?? []}
++            className="size-3.5 shrink-0"
++          />
++        )}
++        <span className="truncate text-secondary-label text-xs" dir="auto">
++          {projectName}
++        </span>
++      </span>
++    );
++  };
++
++  return (
++    <span className="min-w-0 flex-1">
++      <span className="flex items-center gap-1.5">
++        <span
++          className="min-w-12 max-w-max grow basis-0 truncate font-medium text-sm"
++          title={name}
++          dir="auto"
++        >
++          {name}
++        </span>
++        {at("top-right")}
++      </span>
++      <span className="flex items-center gap-1.5">
++        {at("bottom-left")}
++        {at("bottom-right")}
++      </span>
++    </span>
++  );
++}
++
 +type ThreadContextMenu = (
 +  threadRef: ScopedThreadRef,
 +  position: { x: number; y: number },
@@ -1183,12 +1269,14 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +  };
 +}
 +
-+export function SidebarBots(props: {
-+  readonly bots: ReadonlyArray<Bot>;
-+  readonly activeKey: string | null;
-+  readonly revealRow: RevealRow;
-+  readonly onThreadContextMenu: ThreadContextMenu;
-+}) {
++export function SidebarBots(
++  props: RowContext & {
++    readonly bots: ReadonlyArray<Bot>;
++    readonly activeKey: string | null;
++    readonly revealRow: RevealRow;
++    readonly onThreadContextMenu: ThreadContextMenu;
++  },
++) {
 +  const { bots, activeKey } = props;
 +  const [expanded, setExpanded] = useLocalStorage("t3mods:bots:expanded", true, Schema.Boolean);
 +  const request = useBotDialog((state) => state.request);
@@ -1255,6 +1343,15 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +                expanded={expanded}
 +                activeKey={activeKey}
 +                revealRow={props.revealRow}
++                text={
++                  <BotRowText
++                    bot={bot}
++                    layout={props.layout}
++                    projectByKey={props.projectByKey}
++                    projectIconFallbacksByKey={props.projectIconFallbacksByKey}
++                    projectDisplayNameByKey={props.projectDisplayNameByKey}
++                  />
++                }
 +                onThreadContextMenu={props.onThreadContextMenu}
 +              />
 +            </CollapsibleRow>
@@ -1298,6 +1395,7 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +
 +function BotItem(props: {
 +  readonly bot: Bot;
++  readonly text: ReactNode;
 +  readonly expanded: boolean;
 +  readonly activeKey: string | null;
 +  readonly revealRow: RevealRow;
@@ -1307,6 +1405,7 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +  const { thread, status } = bot;
 +  const openThread = useOpenThread();
 +  const [menuOpen, setMenuOpen] = useState(false);
++  const [menuPoint, setMenuPoint] = useState({ x: 0, y: 0 });
 +  const [showAll, setShowAll] = useState(false);
 +  const look = useBotLook(scopeThreadRef(thread.environmentId, thread.id));
 +  const isActive = keyOf(thread) === activeKey;
@@ -1318,9 +1417,10 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +    <div className="pb-px">
 +      <div
 +        ref={isActive ? (row) => props.revealRow(row, activeKey) : undefined}
-+        className={cn("group/bot relative flex items-center", rowClass(isActive))}
++        className={cn("flex items-center", rowClass(isActive))}
 +        onContextMenu={(event) => {
 +          event.preventDefault();
++          setMenuPoint({ x: event.clientX, y: event.clientY });
 +          setMenuOpen(true);
 +        }}
 +      >
@@ -1331,34 +1431,16 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +          onClick={() => void openThread(scopeThreadRef(thread.environmentId, thread.id))}
 +        >
 +          <BotFace look={look} status={status?.kind ?? null} className="size-8 shrink-0" />
-+          <span className="min-w-0 flex-1">
-+            <span className="block truncate font-medium text-sm" dir="auto">
-+              {bot.name}
-+            </span>
-+            <span
-+              className={cn(
-+                "block truncate text-xs",
-+                status ? STATUS_CLASS[status.kind].text : "text-sidebar-muted-foreground",
-+              )}
-+            >
-+              {status ? status.label : <NextRun thread={thread} />}
-+            </span>
-+          </span>
++          {props.text}
 +        </button>
-+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-+          <MenuTrigger
-+            render={
-+              <Button
-+                size="icon-xs"
-+                variant="ghost-muted"
-+                aria-label={`${bot.name} options`}
-+                className="mr-1 opacity-0 focus-visible:opacity-100 group-hover/bot:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
-+              />
-+            }
++        <Menu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
++          <MenuPopup
++            aria-label={`${bot.name} options`}
++            align="start"
++            sideOffset={0}
++            anchor={{ getBoundingClientRect: () => new DOMRect(menuPoint.x, menuPoint.y) }}
++            className="w-60"
 +          >
-+            <EllipsisIcon />
-+          </MenuTrigger>
-+          <MenuPopup align="start" className="w-60">
 +            <BotMenuItems bot={bot} onThreadContextMenu={props.onThreadContextMenu} />
 +          </MenuPopup>
 +        </Menu>
@@ -1445,7 +1527,8 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +  );
 +}
 +
-+function NextRun({ thread }: { readonly thread: EnvironmentThreadShell }): ReactNode {
++/** An idle bot's next scheduled run, or else when it was last active, as for threads. */
++function IdleTime({ thread }: { readonly thread: EnvironmentThreadShell }): ReactNode {
 +  const next = useBotSchedules(thread)
 +    .flatMap((task) => (task.enabled && task.nextRunAt ? [task.nextRunAt] : []))
 +    .toSorted()[0];
@@ -1454,7 +1537,7 @@ index 0000000000000000000000000000000000000000..f75ebcfa48a5c802815536fa19f17656
 +      Next run <ScheduledRelativeLabel value={next} />
 +    </>
 +  ) : (
-+    "Ready"
++    <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
 +  );
 +}
 +
@@ -1867,14 +1950,62 @@ index 0000000000000000000000000000000000000000..b75a513c9a819d63067894aa6e866f40
 +  );
 +  if (removed) writeLocalStorageValue(STORAGE_KEY, others, NO_LOOKS, Looks);
 +}
+diff --git a/apps/web/src/components/bots/botRowPlaces.ts b/apps/web/src/components/bots/botRowPlaces.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1d8acbf74fe89e17b7c88237bbc12fef902a3ce8
+--- /dev/null
++++ b/apps/web/src/components/bots/botRowPlaces.ts
+@@ -0,0 +1,41 @@
++import type { SidebarRowLayout } from "@t3tools/client-runtime/thread-row-layout";
++
++const LINES = ["top", "middle", "bottom"] as const;
++
++/** A bot's row has its name top left, so these are the places left. */
++export type BotRowPlace = "top-right" | "bottom-left" | "bottom-right";
++
++/**
++ * Where a bot's project and status go, as near as possible to where the user's thread layout has
++ * them. Both always get a place of their own, also when the layout hides them.
++ */
++export function botRowPlaces(layout: SidebarRowLayout): {
++  readonly project: BotRowPlace;
++  readonly status: BotRowPlace;
++} {
++  const tokens = LINES.flatMap((line) =>
++    layout[line].map((token, index) => ({
++      id: token.id,
++      line,
++      isRight: layout[line].slice(0, index).some(({ id }) => id === "spacer"),
++    })),
++  );
++  const indexOf = (id: string) => tokens.findIndex((token) => token.id === id);
++  const statusIndex = indexOf("time");
++  const projectIndex =
++    indexOf("projectName") === -1 ? indexOf("projectIcon") : indexOf("projectName");
++  const status = tokens[statusIndex];
++  const project = tokens[projectIndex];
++  const bottom = (isRight = false) => (isRight ? "bottom-right" : "bottom-left");
++
++  // T3's rows show the status in this corner too when the layout hides the time.
++  if (!status || status.line === "top") {
++    return { status: "top-right", project: bottom(project?.isRight) };
++  }
++  if (project?.line === "top" && project.isRight) {
++    return { status: bottom(status.isRight), project: "top-right" };
++  }
++  return statusIndex < projectIndex
++    ? { status: "bottom-left", project: "bottom-right" }
++    : { status: "bottom-right", project: "bottom-left" };
++}
 diff --git a/apps/web/src/components/bots/bots.test.ts b/apps/web/src/components/bots/bots.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..dcd2abaf95a7f5af408094cd74e67b74c6b3ec8b
+index 0000000000000000000000000000000000000000..e30ea0db72de6d414aaab5b942b97dc1adb83a53
 --- /dev/null
 +++ b/apps/web/src/components/bots/bots.test.ts
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,215 @@
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { resolveSidebarRowLayout } from "@t3tools/client-runtime/thread-row-layout";
 +import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { describe, expect, it } from "vite-plus/test";
@@ -1888,6 +2019,7 @@ index 0000000000000000000000000000000000000000..dcd2abaf95a7f5af408094cd74e67b74
 +  findBotMemory,
 +  isBotTitle,
 +} from "./bot";
++import { botRowPlaces } from "./botRowPlaces";
 +import { defaultBotLook, readBotLook, removeBotLook, saveBotLook } from "./botLook";
 +
 +const thread = (id: string, title: string, overrides: object = {}) =>
@@ -1951,6 +2083,54 @@ index 0000000000000000000000000000000000000000..dcd2abaf95a7f5af408094cd74e67b74
 +    expect(message).toContain("`~/.t3/bots/rex-12345678.md`");
 +    expect(message).toContain("introduce yourself");
 +    expect(botFirstMessage({ ...input, isConverted: true })).toContain("conversation so far");
++  });
++});
++
++describe("botRowPlaces", () => {
++  const placesIn = (stored: Parameters<typeof resolveSidebarRowLayout>[0]) => {
++    const { project, status } = botRowPlaces(resolveSidebarRowLayout(stored));
++    return [project, status];
++  };
++
++  it("puts the project and status near where the thread layout has them", () => {
++    expect(placesIn({})).toEqual(["bottom-left", "top-right"]);
++    expect(
++      placesIn({ top: ["title", "spacer", "projectName"], middle: ["spacer", "time"] }),
++    ).toEqual(["top-right", "bottom-right"]);
++    expect(placesIn({ top: ["title"], bottom: ["time", "spacer", "projectName"] })).toEqual([
++      "bottom-right",
++      "bottom-left",
++    ]);
++    expect(placesIn({ middle: ["title"], bottom: ["spacer", "projectName", "time"] })).toEqual([
++      "bottom-left",
++      "bottom-right",
++    ]);
++  });
++
++  it("gives both a place of their own in every layout", () => {
++    const lines = ["top", "middle", "bottom", "hidden"] as const;
++    for (const project of lines) {
++      for (const icon of lines) {
++        for (const time of lines) {
++          for (const isTimeFirst of [true, false]) {
++            for (const hasSpacer of [true, false]) {
++              const stored: Record<string, string[]> = {
++                top: [],
++                middle: ["title"],
++                bottom: [],
++                hidden: [],
++              };
++              if (hasSpacer) for (const line of lines) stored[line]!.push("spacer");
++              if (isTimeFirst) stored[time]!.push("time");
++              stored[icon]!.push("projectIcon");
++              stored[project]!.push("projectName");
++              if (!isTimeFirst) stored[time]!.push("time");
++              expect(new Set(placesIn(stored)).size).toBe(2);
++            }
++          }
++        }
++      }
++    }
 +  });
 +});
 +
