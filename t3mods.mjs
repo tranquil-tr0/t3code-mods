@@ -246,24 +246,33 @@ async function edit(options, name) {
   checkout(EDIT_DIR, source);
 
   // A mod is edited on top of the mods applied before it, as it will be in the build.
+  const base = git(EDIT_DIR, "rev-parse", "HEAD").trim();
   const mods = listMods();
   applyMods(EDIT_DIR, mods.filter((mod) => mod.name.localeCompare(name) < 0), { skipFailed: false });
   const existing = path.join(MODS_DIR, name, "source.patch");
   let conflicts = null;
   if (fs.existsSync(existing)) {
-    const base = fs.readFileSync(existing, "utf8").split("\n", 1)[0].slice(BASE_HEADER.length);
-    fetchPatchBase(EDIT_DIR, base);
+    const patchVersion = fs.readFileSync(existing, "utf8").split("\n", 1)[0].slice(BASE_HEADER.length);
+    fetchPatchBase(EDIT_DIR, patchVersion);
     const result = run("git", ["apply", "--3way", "--whitespace=nowarn", existing], { cwd: EDIT_DIR });
     if (result.status !== 0) conflicts = result.stderr.trim();
   }
   // Unmerged files can't be diffed until the conflict is resolved, so they never count as saved.
   const saved = conflicts ? null : currentPatch(EDIT_DIR);
-  fs.writeFileSync(editStateFile, JSON.stringify({ mod: name, t3Version: source.t3Version, saved }));
+  fs.writeFileSync(editStateFile, JSON.stringify({ mod: name, t3Version: source.t3Version, base, saved }));
   await install(EDIT_DIR);
 
   console.log(`Ready: ${EDIT_DIR}`);
   if (conflicts) console.log(`The old patch doesn't fully fit. Resolve this first:\n${conflicts}`);
   console.log(`Live preview: cd ${EDIT_DIR} && node_modules/.bin/vp run dev:web\nSave: ${COMMAND} export ${name}`);
+}
+
+/** The edited mod's changes without the mods applied before it, or null if it builds on their changes. */
+function standalonePatch(base) {
+  const edited = git(EDIT_DIR, "write-tree").trim();
+  const merge = run("git", ["merge-tree", "--write-tree", "--merge-base=HEAD", base, edited], { cwd: EDIT_DIR });
+  if (merge.status > 1) fail(merge.stderr.trim());
+  return merge.status === 0 ? git(EDIT_DIR, "diff", "--binary", "--full-index", base, merge.stdout.trim()) : null;
 }
 
 function exportMod(name) {
@@ -277,9 +286,11 @@ function exportMod(name) {
   const patch = currentPatch(EDIT_DIR);
   if (!patch) fail("There are no changes to save.");
 
+  const standalone = standalonePatch(state.base);
+  if (!standalone) console.warn(`${name} changes the same lines as a mod applied before it, so it only works together with that mod.`);
   const file = path.join(MODS_DIR, name, "source.patch");
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${BASE_HEADER}${state.t3Version}\n\n${patch}`);
+  fs.writeFileSync(file, `${BASE_HEADER}${state.t3Version}\n\n${standalone ?? patch}`);
   fs.writeFileSync(editStateFile, JSON.stringify({ ...state, saved: patch }));
   console.log(`Saved ${file}`);
 }
