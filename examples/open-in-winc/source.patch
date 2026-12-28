@@ -1,0 +1,214 @@
+T3-Version: 0.1.18
+
+diff --git a/apps/web/src/components/WincIcon.tsx b/apps/web/src/components/WincIcon.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..27e806bfce525fc2f74e91f5542d1a86bb8c3737
+--- /dev/null
++++ b/apps/web/src/components/WincIcon.tsx
+@@ -0,0 +1,9 @@
++import type { Icon } from "./Icons";
++import winc from "./winc.png?inline";
++
++// Native menus draw icons from their <svg>, which can't load separate files.
++export const WincIcon: Icon = (props) => (
++  <svg {...props} viewBox="0 0 64 64">
++    <image href={winc} width={64} height={64} />
++  </svg>
++);
+diff --git a/apps/web/src/components/editorIcons.ts b/apps/web/src/components/editorIcons.ts
+index 05d25412aa8f49c1d0d26875f8c92e68dd7175cd..3a8b440c2d8778772dc544db9074e72eda61ceab 100644
+--- a/apps/web/src/components/editorIcons.ts
++++ b/apps/web/src/components/editorIcons.ts
+@@ -30,6 +30,7 @@ import {
+   RustRoverIcon,
+   WebStormIcon,
+ } from "./JetBrainsIcons";
++import { WincIcon } from "./WincIcon";
+ 
+ export interface EditorIconOption {
+   readonly Icon: Icon;
+@@ -85,6 +86,11 @@ export function editorIconOptions(platform: string): ReadonlyArray<EditorIconOpt
+       value: "devin",
+       kind: "brand",
+     },
++    {
++      Icon: WincIcon,
++      value: "winc",
++      kind: "brand",
++    },
+     {
+       Icon: IntelliJIdeaIcon,
+       value: "idea",
+diff --git a/apps/web/src/components/winc.png b/apps/web/src/components/winc.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..c2f6f8643336f1e6838e47822d582f623b116a24
+GIT binary patch
+literal 3928
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/apps/web/src/remoteOpen.ts b/apps/web/src/remoteOpen.ts
+index 82aa4fb739c3dcf4ac7c6385c0091d3d90f4bb2e..168d609e27053629ab7be63c484f08c6196f3ef3 100644
+--- a/apps/web/src/remoteOpen.ts
++++ b/apps/web/src/remoteOpen.ts
+@@ -20,6 +20,7 @@ import { isLoopbackHostname } from "~/environments/primary/target";
+ import { useLocalStorage } from "~/hooks/useLocalStorage";
+ import { environmentPresentations } from "~/state/presentation";
+ import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
++import { isWincUrl, openRemoteInWinc, probeWinc } from "~/winc";
+ 
+ export interface RemoteOpenHost {
+   readonly kind: "ssh-alias" | RemoteOpenTarget["kind"];
+@@ -172,8 +173,9 @@ export function remoteFallbackEditors(identity: BrowserIdentity): ReadonlyArray<
+ // Probed once per page: installed editors rarely change, and the probe spawns processes.
+ const remoteCapableEditorsAtom = Atom.make((get): ReadonlyArray<EditorId> => {
+   const probe = window.desktopBridge?.probeRemoteEditors;
+-  probe?.().then(
+-    (ids) => {
++  Promise.all([probe?.() ?? [], probeWinc()]).then(
++    (found) => {
++      const ids = found.flat();
+       const remoteCapable = ids.filter((id) => REMOTE_CAPABLE_EDITOR_IDS.includes(id));
+       if (remoteCapable.length > 0) get.setSelf(remoteCapable);
+     },
+@@ -188,6 +190,7 @@ export function useRemoteCapableEditors(): ReadonlyArray<EditorId> {
+ 
+ /** Resolves false when the desktop refuses the URL, including unsupported editor schemes. */
+ export async function openRemoteEditorUrl(url: string): Promise<boolean> {
++  if (isWincUrl(url)) return openRemoteInWinc(url);
+   const bridge = window.desktopBridge;
+   if (bridge !== undefined) {
+     try {
+diff --git a/apps/web/src/winc.ts b/apps/web/src/winc.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c50f6a479f0eea5a5fdee0318844904f31609299
+--- /dev/null
++++ b/apps/web/src/winc.ts
+@@ -0,0 +1,28 @@
++import type { EditorId } from "@t3tools/contracts/editor";
++
++// Provided by the t3code-mods loader; answered by this mod's main.cjs.
++interface WincBridge {
++  invoke(mod: "open-in-winc", channel: "remoteEditors"): Promise<ReadonlyArray<EditorId>>;
++  invoke(mod: "open-in-winc", channel: "openRemote", url: string): Promise<boolean>;
++}
++const bridge = () => (window as { t3modsBridge?: WincBridge }).t3modsBridge;
++
++/** `["winc"]` if Winc is installed on this computer. */
++export async function probeWinc(): Promise<ReadonlyArray<EditorId>> {
++  return (
++    (await bridge()
++      ?.invoke("open-in-winc", "remoteEditors")
++      .catch(() => [])) ?? []
++  );
++}
++
++export const isWincUrl = (url: string) => url.startsWith("winc:");
++
++/** Resolves false if Winc could not be started. */
++export async function openRemoteInWinc(url: string): Promise<boolean> {
++  return (
++    (await bridge()
++      ?.invoke("open-in-winc", "openRemote", url)
++      .catch(() => false)) ?? false
++  );
++}
+diff --git a/packages/contracts/src/editor.ts b/packages/contracts/src/editor.ts
+index 8e9ad4f4c34b227cc1ce3e3ec54a3cdf69823077..5994204692158a5cac6a2ac0202a8983d28204ca 100644
+--- a/packages/contracts/src/editor.ts
++++ b/packages/contracts/src/editor.ts
+@@ -145,6 +145,13 @@ export const EDITORS = [
+     launchStyle: "line-column",
+     jetbrainsProductCode: "WS",
+   },
++  {
++    id: "winc",
++    label: "Winc",
++    commands: ["winc"],
++    launchStyle: "direct-path",
++    remoteScheme: "winc",
++  },
+   { id: "file-manager", label: "File Manager", commands: null, launchStyle: "direct-path" },
+   { id: "devin", label: "Devin", commands: ["devin-desktop"], launchStyle: "goto" },
+ ] as const satisfies ReadonlyArray<EditorDefinition>;

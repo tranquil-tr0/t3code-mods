@@ -148,12 +148,15 @@ Run by the loader. For new UI, use `source.patch` instead of the last three:
 Copy a folder from `examples/` into `~/.t3/mods/` to use it.
 
 The source patches are for T3 Code 0.1.18. Run `node t3mods.mjs build` after copying one.
+The loader ones need [the loader](#the-loader) and a full restart of T3.
 
 | example               | kind         | what it does |
 |-----------------------|--------------|--------------|
 | `device-panel`        | source patch | Adds an Active devices button to the sidebar footer. It lists running simulators and emulators and the threads using them, and can shut them down. |
 | `env-toggle`          | source patch | Adds an Environments button to the sidebar footer, with an on/off switch per linked environment. |
 | `uncommitted-changes` | source patch | Makes Changes in the thread details panel count only uncommitted changes, not the whole branch. |
+| `open-in-winc`        | source patch + loader | Adds Winc to the "Open in" editors, for local projects and remote ones over SSH. |
+| `activation-token`    | loader       | Temporary, until [T3's own fix](https://github.com/pingdotgg/t3code/pull/64978) is released. On Wayland, lets apps opened from T3 bring their existing window to the front. On niri it needs a `debug` setting, see its [README](examples/activation-token/README.md). |
 | `example-mod`         | loader       | Shows the loader API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four loader files. |
 
 </details>

@@ -40,7 +40,7 @@ For a source mod, follow the `t3-mod-create` skill: `t3mods.mjs edit <name>` app
 
 For a loader mod, follow the same skill: work on a `_<name>` copy, find the new patch target in the extracted bundle, prove the patch, test in an isolated instance, then move it back. Patches that expose internals (`globalThis.__t3mods.<x>`) are the most likely to need checking at runtime, because the exposed objects' fields can change too.
 
-Run `check.mjs _<name>` on the copy before swapping it in, then `check.mjs` until it reports all OK. If a mod also exists in this repo's `examples/`, copy the fixed files there and update the T3 version the README names. Mods that exist only in `~/.t3/mods` stay there; never add them to the repo.
+Run `check.mjs _<name>` on the copy before swapping it in, then `check.mjs` until it reports all OK. If a mod also exists in this repo's `examples/`, copy the fixed files there and update the T3 version the README names.
 
 ## Report
 Tell the user which mods were broken and why (from the check output), what changed in each fix, and what was verified at runtime versus only by `check.mjs`. Source mods need a rebuild. Changes to `patches.cjs` or `main.cjs` need a full T3 restart (tray menu Quit, then reopen).

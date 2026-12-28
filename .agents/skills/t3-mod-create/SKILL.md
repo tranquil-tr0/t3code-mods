@@ -60,7 +60,7 @@ The loader reads which files a mod has once, at startup, so adding a file or cha
 - `onMainWindow(cb)`, which calls `cb(BrowserWindow)` for the main window.
 - `handle(channel, fn)`, which lets the page call `fn`. A source mod calls it with `window.t3modsBridge?.invoke("<name>", "<channel>", ...args)` and must cope when the loader isn't there.
 
-**Server**: the loader doesn't patch T3's server. A mod has to wrap the server's spawn in `main.cjs` and add a `--require` hook. List the patches in `server-patches.cjs` as `[{ name, file: /^chunk-.*\.mjs$/, find: /regex/, replace: "..." }]` and have the hook read them from there, so `t3-mod-check` can check them. T3 discards the server's output, so report failures from `main.cjs`. `~/.t3/mods/open-in-winc`, if the user has it, is a working example.
+**Server**: the loader doesn't patch T3's server. A mod has to wrap the server's spawn in `main.cjs` and add a `--require` hook. List the patches in `server-patches.cjs` as `[{ name, file: /^chunk-.*\.mjs$/, find: /regex/, replace: "..." }]` and have the hook read them from there, so `t3-mod-check` can check them. T3 discards the server's output, so report failures from `main.cjs`. `examples/open-in-winc` is a working example.
 
 Server code is minified. Find targets in `/opt/t3code-bin/resources/app.asar` under `apps/server/dist/` (`npx -y @electron/asar extract` into a new temp folder, about 360 MB; delete it afterwards). Anchor on property names and backtick strings, and match minified names with `[\w$]+`. File names carry a content hash and chunks get renamed, so match the stable prefix. Then run `node $REPO/.agents/skills/t3-mod-check/check.mjs _<name>`: every patch must match exactly once and the result must parse.
 
