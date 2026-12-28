@@ -37,6 +37,30 @@ see them): which mods loaded, which patches applied, and patches that **didn't**
 last one also shows as a warning in the page's DevTools console. A missed patch means a T3 update changed
 the code, and that mod's regex needs updating.
 
+## Mods as source patches
+
+UI mods can instead be patches to T3's source, built into a
+[custom frontend](https://t3.codes/docs/custom-frontends). These don't need the loader. Such a mod
+is a folder in `~/.t3/mods/` with a `source.patch`. Needs git, Node and pnpm.
+
+```sh
+node t3mods.mjs build          # T3's source at your installed version + your mods
+node t3mods.mjs edit my-mod    # checkout to create or change a mod in
+node t3mods.mjs export my-mod  # save the changes as its source.patch
+```
+
+The first time, open **View > Use Custom Frontend…** in T3 and paste the path `build` prints.
+After that, T3 reloads by itself when you rebuild. Rebuild after every T3 update: until you do, T3
+keeps showing the old UI, with a notice in the corner. If the loader is installed, the notice has a
+Rebuild button.
+
+- If a mod doesn't fit, or the build or type check fails, your last working frontend stays in place.
+  `--skip-failed` builds without the mods that don't fit.
+- `--from owner/repo@ref` builds from a fork, and also accepts a URL or local folder. Only committed
+  changes are used. Add `--t3-version` if the ref isn't a release tag.
+- Mods apply in name order. A `_` prefix disables one.
+- Mods that change the main process or server still need the loader.
+
 ## Writing a mod
 
 Tell the clanker to write one: `.agents/skills/t3-mod-create/` is a skill for writing mods with t3code-mods.

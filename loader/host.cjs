@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const electron = require("electron");
+const { rebuild } = require("./rebuild.cjs");
 
 const { app, protocol, ipcMain, session } = electron;
 
@@ -121,6 +122,9 @@ function makeApi(mod) {
     },
   };
 }
+
+// Used by the notice in a modded frontend (frontend/notice.js).
+makeApi({ name: "t3mods" }).handle("rebuild", rebuild);
 
 for (const mod of mods) {
   if (!mod.main) continue;
