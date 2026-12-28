@@ -141,9 +141,13 @@ Run by the loader. For new UI, use `source.patch` instead of the last three:
 
 Copy a folder from `examples/` into `~/.t3/mods/` to use it.
 
-| example       | what it shows |
-|---------------|---------------|
-| `example-mod` | The loader API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four loader files. |
-| `env-toggle`  | A source patch, for T3 Code 0.1.18. Adds an Environments button to the sidebar footer with an on/off switch per linked environment. Run `node t3mods.mjs build` after copying it. |
+The source patches are for T3 Code 0.1.18. Run `node t3mods.mjs build` after copying one.
+
+| example               | kind         | what it does |
+|-----------------------|--------------|--------------|
+| `device-panel`        | source patch | Adds an Active devices button to the sidebar footer. It lists running simulators and emulators and the threads using them, and can shut them down. |
+| `env-toggle`          | source patch | Adds an Environments button to the sidebar footer, with an on/off switch per linked environment. |
+| `uncommitted-changes` | source patch | Makes Changes in the thread details panel count only uncommitted changes, not the whole branch. |
+| `example-mod`         | loader       | Shows the loader API: `api.handle` ↔ `mod.invoke`, `api.onMainWindow`, and all four loader files. |
 
 </details>

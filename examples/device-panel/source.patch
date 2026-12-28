@@ -1,0 +1,383 @@
+T3-Version: 0.1.18
+
+diff --git a/apps/web/src/components/device/activeDevices.test.ts b/apps/web/src/components/device/activeDevices.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c99eac720e69415827918129a90b4cbfce06b11
+--- /dev/null
++++ b/apps/web/src/components/device/activeDevices.test.ts
+@@ -0,0 +1,54 @@
++import type { DeviceServiceState } from "@t3tools/contracts/device";
++import { describe, expect, it } from "vite-plus/test";
++
++import { listActiveDevices } from "./activeDevices";
++
++const device = (id: string, booted: boolean) => ({
++  hostId: "mac",
++  id,
++  platform: "ios" as const,
++  name: `iPhone ${id}`,
++  version: "26",
++  booted,
++  physical: false,
++});
++const state = (overrides: object) =>
++  ({
++    devices: [],
++    sessions: [],
++    hosts: [{ id: "mac", label: "Mac mini" }],
++    ...overrides,
++  }) as unknown as DeviceServiceState;
++
++describe("listActiveDevices", () => {
++  it("lists running, booting and opened devices, but not idle ones", () => {
++    const rows = listActiveDevices(
++      state({
++        devices: [device("a", true), device("b", false), device("c", false), device("d", false)],
++        bootingDevices: [{ ...device("b", false), threadId: "t1" }],
++        sessions: [
++          { threadId: "t3", hostId: "mac", deviceId: "c", platform: "ios", openedAt: "2026-02" },
++          { threadId: "t2", hostId: "mac", deviceId: "c", platform: "ios", openedAt: "2026-01" },
++        ],
++      }),
++    );
++    expect(rows.map((row) => [row.device.id, row.status, row.hostLabel])).toEqual([
++      ["a", "running", "Mac mini"],
++      ["b", "booting", "Mac mini"],
++      ["c", "stopped", "Mac mini"],
++    ]);
++    expect(rows[1]!.bootingThreadId).toBe("t1");
++    expect(rows[2]!.sessions.map((session) => session.threadId)).toEqual(["t2", "t3"]);
++  });
++
++  it("still lists an open device its host no longer reports", () => {
++    const [row] = listActiveDevices(
++      state({
++        sessions: [
++          { threadId: "t", hostId: "gone", deviceId: "x", platform: "android", openedAt: "2026" },
++        ],
++      }),
++    );
++    expect(row).toMatchObject({ device: { name: "x" }, hostLabel: "gone", status: "stopped" });
++  });
++});
+diff --git a/apps/web/src/components/device/activeDevices.ts b/apps/web/src/components/device/activeDevices.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0cb1b21bcd4de28184f7ded0228cc634d5097a18
+--- /dev/null
++++ b/apps/web/src/components/device/activeDevices.ts
+@@ -0,0 +1,58 @@
++import type { DeviceServiceState, DeviceSession, DeviceSummary } from "@t3tools/contracts/device";
++import type { ThreadId } from "@t3tools/contracts/baseSchemas";
++
++export interface ActiveDevice {
++  readonly key: string;
++  readonly device: Pick<DeviceSummary, "hostId" | "id" | "platform" | "name"> &
++    Partial<DeviceSummary>;
++  readonly hostLabel: string;
++  readonly status: "running" | "booting" | "stopped";
++  readonly sessions: ReadonlyArray<DeviceSession>;
++  readonly bootingThreadId: ThreadId | null;
++}
++
++const keyOf = (hostId: string, deviceId: string) => `${hostId}\u0000${deviceId}`;
++
++/** Devices that are running, booting or open in a thread. */
++export function listActiveDevices(
++  state: Pick<DeviceServiceState, "devices" | "sessions" | "bootingDevices" | "hosts">,
++): ReadonlyArray<ActiveDevice> {
++  const known = new Map(state.devices.map((device) => [keyOf(device.hostId, device.id), device]));
++  const booting = new Map(
++    (state.bootingDevices ?? []).map((device) => [keyOf(device.hostId, device.id), device]),
++  );
++  const hostLabels = new Map(state.hosts.map((host) => [host.id, host.label]));
++  const keys = new Set([
++    ...state.devices.filter((device) => device.booted).map((d) => keyOf(d.hostId, d.id)),
++    ...booting.keys(),
++    ...state.sessions.map((session) => keyOf(session.hostId, session.deviceId)),
++  ]);
++
++  return [...keys].flatMap((key): ActiveDevice[] => {
++    const opened = state.sessions
++      .filter((session) => keyOf(session.hostId, session.deviceId) === key)
++      .toSorted((a, b) => a.openedAt.localeCompare(b.openedAt));
++    const session = opened[0];
++    const device =
++      known.get(key) ??
++      booting.get(key) ??
++      (session && {
++        hostId: session.hostId,
++        id: session.deviceId,
++        platform: session.platform,
++        name: session.deviceId,
++      });
++    if (!device) return [];
++    const isRunning = known.get(key)?.booted === true;
++    return [
++      {
++        key,
++        device,
++        hostLabel: hostLabels.get(device.hostId) ?? device.hostId,
++        status: isRunning ? "running" : booting.has(key) ? "booting" : "stopped",
++        sessions: opened,
++        bootingThreadId: booting.get(key)?.threadId ?? null,
++      },
++    ];
++  });
++}
+diff --git a/apps/web/src/components/sidebar/SidebarActiveDevices.tsx b/apps/web/src/components/sidebar/SidebarActiveDevices.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..622ca42e2fbba4b38905bb397d1524225ac05ab3
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarActiveDevices.tsx
+@@ -0,0 +1,231 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { useNavigate } from "@tanstack/react-router";
++import { useMessages } from "gt-react";
++import { SmartphoneIcon } from "lucide-react";
++import { useState } from "react";
++
++import { useNowMinute } from "../../hooks/useNowMinute";
++import { cn } from "../../lib/utils";
++import { useRightPanelStore } from "../../rightPanelStore";
++import { deviceEnvironment, useDeviceState } from "../../state/device";
++import { useQuietThreadShell } from "../../state/entities";
++import { useEnvironments } from "../../state/environments";
++import { formatEnvironmentQueryError } from "../../state/query";
++import { useAtomCommand } from "../../state/use-atom-command";
++import { buildThreadRouteParams } from "../../threadRoutes";
++import { type ActiveDevice, listActiveDevices } from "../device/activeDevices";
++import { Button } from "../ui/button";
++import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
++
++const PLATFORM_LABELS = { ios: "iOS", android: "Android" } as const;
++const STATUS_LABELS = { running: "Running", booting: "Booting", stopped: "Not booted" } as const;
++const STATUS_DOTS = {
++  running: "bg-success",
++  booting: "bg-warning",
++  stopped: "bg-muted-foreground",
++} as const;
++
++export function SidebarActiveDevices() {
++  const [open, setOpen] = useState(false);
++  return (
++    <SidebarMenuItem className="ms-auto shrink-0 [&~li]:ms-0">
++      <Popover open={open} onOpenChange={setOpen}>
++        <SharedTooltipTrigger
++          render={
++            <PopoverTrigger
++              render={<SidebarMenuButton size="icon" type="button" aria-label="Active devices" />}
++            />
++          }
++          label="Active devices"
++        >
++          <SmartphoneIcon />
++        </SharedTooltipTrigger>
++        <PopoverPopup side="top" align="end" padding="compact" width="md">
++          <PopoverTitle className="mb-2">Active devices</PopoverTitle>
++          <ActiveDevicesList onNavigate={() => setOpen(false)} />
++        </PopoverPopup>
++      </Popover>
++    </SidebarMenuItem>
++  );
++}
++
++// Mounted only while the popover is open, so nothing subscribes to devices in the background.
++function ActiveDevicesList({ onNavigate }: { onNavigate: () => void }) {
++  const { environments } = useEnvironments();
++  const enabled = environments.filter((environment) => environment.entry.enabled);
++  return (
++    <div className="flex flex-col gap-3">
++      {enabled.map(({ environmentId, label }) => (
++        <section key={environmentId} aria-label={label}>
++          {enabled.length > 1 ? (
++            <h3 className="mb-1 truncate font-medium text-muted-foreground text-xs">{label}</h3>
++          ) : null}
++          <EnvironmentDevices environmentId={environmentId} onNavigate={onNavigate} />
++        </section>
++      ))}
++    </div>
++  );
++}
++
++function EnvironmentDevices({
++  environmentId,
++  onNavigate,
++}: {
++  environmentId: EnvironmentId;
++  onNavigate: () => void;
++}) {
++  const { state, loaded, error } = useDeviceState(environmentId);
++  if (!loaded) return <Note>{error ?? "Loading…"}</Note>;
++  if (state.hostStatus === "disabled") return <Note>Device support is off.</Note>;
++  const devices = listActiveDevices(state);
++  if (devices.length === 0) return <Note>No simulators or emulators running.</Note>;
++  return (
++    <ul className="flex flex-col divide-y divide-border/60">
++      {devices.map((active) => (
++        <DeviceRow
++          key={active.key}
++          environmentId={environmentId}
++          active={active}
++          onNavigate={onNavigate}
++        />
++      ))}
++    </ul>
++  );
++}
++
++function Note({ children }: { children: string }) {
++  return <p className="text-muted-foreground text-xs">{children}</p>;
++}
++
++function DeviceRow({
++  environmentId,
++  active,
++  onNavigate,
++}: {
++  environmentId: EnvironmentId;
++  active: ActiveDevice;
++  onNavigate: () => void;
++}) {
++  const m = useMessages();
++  const now = Date.parse(`${useNowMinute()}:00Z`);
++  const { device, status, sessions, bootingThreadId } = active;
++  const details = [PLATFORM_LABELS[device.platform], device.version, active.hostLabel];
++  return (
++    <li className="py-2 first:pt-0 last:pb-0">
++      <div className="flex items-center gap-2">
++        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATUS_DOTS[status])} />
++        <span className="min-w-0 flex-1 truncate font-medium text-sm">{device.name}</span>
++        <span className="text-muted-foreground text-xs">{STATUS_LABELS[status]}</span>
++      </div>
++      <div className="ps-4">
++        <p className="truncate text-muted-foreground text-xs">
++          {details.filter(Boolean).join(" · ")}
++        </p>
++        {sessions.map((session) => (
++          <ThreadLink
++            key={session.threadId}
++            environmentId={environmentId}
++            threadId={session.threadId}
++            detail={formatRelativeTimeLabel(session.openedAt, m, now)}
++            onNavigate={onNavigate}
++          />
++        ))}
++        {sessions.length === 0 && bootingThreadId !== null ? (
++          <ThreadLink
++            environmentId={environmentId}
++            threadId={bootingThreadId}
++            detail="booting"
++            onNavigate={onNavigate}
++          />
++        ) : null}
++        {sessions.length === 0 && bootingThreadId === null ? (
++          <Note>Not open in any thread</Note>
++        ) : null}
++        {status !== "stopped" && !device.physical ? (
++          <ShutdownButton environmentId={environmentId} active={active} />
++        ) : null}
++      </div>
++    </li>
++  );
++}
++
++function ThreadLink({
++  environmentId,
++  threadId,
++  detail,
++  onNavigate,
++}: {
++  environmentId: EnvironmentId;
++  threadId: ThreadId;
++  detail: string;
++  onNavigate: () => void;
++}) {
++  const navigate = useNavigate();
++  const threadRef = scopeThreadRef(environmentId, threadId);
++  const title = useQuietThreadShell(threadRef)?.title ?? "Untitled thread";
++  return (
++    <Button
++      variant="ghost"
++      size="compact"
++      className="-mx-2 w-[calc(100%+1rem)]"
++      onClick={() => {
++        onNavigate();
++        void navigate({
++          to: "/$environmentId/$threadId",
++          params: buildThreadRouteParams(threadRef),
++        });
++      }}
++    >
++      <span className="min-w-0 flex-1 truncate text-start">{title}</span>
++      <span className="font-normal text-muted-foreground text-xs">{detail}</span>
++    </Button>
++  );
++}
++
++/** Asks first when a thread has the device open, because an agent may be using it. */
++function ShutdownButton({
++  environmentId,
++  active,
++}: {
++  environmentId: EnvironmentId;
++  active: ActiveDevice;
++}) {
++  const m = useMessages();
++  const shutdown = useAtomCommand(deviceEnvironment.shutdown, { reportFailure: false });
++  const [step, setStep] = useState<"idle" | "confirm" | "stopping">("idle");
++  const [error, setError] = useState<string | null>(null);
++  const { hostId, id: deviceId, platform } = active.device;
++
++  const onClick = async () => {
++    if (active.sessions.length > 0 && step === "idle") return setStep("confirm");
++    setStep("stopping");
++    setError(null);
++    const result = await shutdown({ environmentId, input: { hostId, deviceId, platform } });
++    setStep("idle");
++    if (result._tag === "Failure") return setError(formatEnvironmentQueryError(result.cause, m));
++    useRightPanelStore.getState().closeStoppedDevice(environmentId, { hostId, deviceId });
++  };
++
++  return (
++    <>
++      <Button
++        variant={step === "confirm" ? "destructive" : "outline"}
++        size="xs"
++        className="mt-1"
++        disabled={step === "stopping"}
++        onClick={() => void onClick()}
++      >
++        {step === "stopping"
++          ? "Shutting down…"
++          : step === "confirm"
++            ? "Open in a thread. Shut down anyway?"
++            : "Shut down"}
++      </Button>
++      {error ? <p className="mt-1 text-destructive-foreground text-xs">{error}</p> : null}
++    </>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..b94068f4ecae74485f1967a869556128e2705c48 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -50,6 +50,7 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
++import { SidebarActiveDevices } from "./SidebarActiveDevices";
+ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+ import { observeResize } from "~/lib/observeResize";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+@@ -363,6 +364,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+       )}
+       <SidebarThreadUndoNotice />
+       <SidebarHostPressureWarning />
++      <SidebarActiveDevices />
+       <SidebarUpdatePill />
+     </SidebarMenu>
+   );
